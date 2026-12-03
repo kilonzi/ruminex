@@ -1,0 +1,2649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="ruminex — Lineage &amp; Span Explorer" />
+  <title>ruminex</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --canvas: #F7F8F7;
+      --surface: #FFFFFF;
+      --surface-soft: #F2F4F3;
+      --border: #E2E6E3;
+      --border-soft: #EDF0EE;
+      --ink: #181C1A;
+      --ink-2: #525C57;
+      --ink-3: #838E88;
+
+      --derived: #1F4F43;
+      --derived-soft: #EBF2EF;
+      --core: #344B63;
+      --core-soft: #ECF1F6;
+      --fading: #AD6F17;
+      --fading-soft: #FBF2E2;
+      --teal: #277682;
+      --danger: #9B3636;
+      --danger-soft: #FBECEC;
+
+      --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --radius: 12px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 13.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+    .mono { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .muted { color: var(--ink-3); }
+    .muted-2 { color: var(--ink-2); }
+
+    .icon {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+    .icon-sm { width: 13px; height: 13px; }
+
+    /* ==================== TOP BAR ==================== */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 56px;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      gap: 16px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+    .brand-word { font-weight: 700; font-size: 15px; letter-spacing: -0.025em; }
+    .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--derived); box-shadow: 0 0 0 3px var(--derived-soft); }
+
+    .nav-tabs {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--surface-soft);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border-soft);
+    }
+    .nav-tab {
+      border: 1px solid transparent;
+      background: transparent;
+      padding: 5px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      transition: all 0.16s var(--ease);
+    }
+    .nav-tab:hover { color: var(--ink); }
+    .nav-tab.active { background: var(--surface); color: var(--ink); border-color: var(--border); font-weight: 600; }
+    .nav-count {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--ink-3);
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+    }
+    .nav-tab.active .nav-count { background: var(--derived-soft); color: var(--derived); }
+
+    .top-tools { display: flex; align-items: center; gap: 6px; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+    }
+    .pill:hover { border-color: #C7CEC9; color: var(--ink); }
+    .pill.primary { background: var(--derived); border-color: var(--derived); color: #FFFFFF; }
+    .pill.primary:hover { background: #183E34; border-color: #183E34; }
+    .pill.soft-derived { background: var(--derived-soft); border-color: rgba(31, 79, 67, 0.22); color: var(--derived); }
+    .pill.danger { color: var(--danger); border-color: #E7D2D2; }
+    .pill.danger:hover { background: var(--danger-soft); }
+    .pill.icon-only { padding: 5px 7px; }
+    .pill.static { cursor: default; background: var(--surface-soft); }
+    .pill.static:hover { border-color: var(--border); color: var(--ink-2); }
+
+    select, input[type="text"], input[type="number"], input[type="password"], textarea {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      outline: none;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    select:focus, input:focus, textarea:focus {
+      border-color: var(--derived);
+      box-shadow: 0 0 0 3px rgba(31, 79, 67, 0.08);
+    }
+    .bucket-select { font-family: var(--mono); font-size: 12px; padding: 5px 9px; background: var(--surface-soft); }
+
+    /* ==================== SHELL & COMMON ==================== */
+    .main { max-width: 1200px; margin: 0 auto; padding: 24px 24px 56px; }
+    .view { display: none; }
+    .view.active { display: block; animation: fadeIn 0.2s var(--ease); }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+
+    .kicker {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ink-3);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .seg {
+      display: inline-flex;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg button {
+      border: 1px solid transparent;
+      background: transparent;
+      padding: 4px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s var(--ease);
+    }
+    .seg button.active { background: var(--surface); border-color: var(--border); color: var(--ink); font-weight: 600; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 500;
+    }
+    .badge.derived { background: var(--derived-soft); color: var(--derived); }
+    .badge.core { background: var(--core-soft); color: var(--core); }
+    .badge.fading { background: var(--fading-soft); color: var(--fading); }
+    .badge.shed { background: var(--surface-soft); color: var(--ink-3); }
+    .badge.teal { background: #E9F4F5; color: var(--teal); }
+
+    .entity-row { display: flex; flex-wrap: wrap; gap: 5px; }
+    .entity-tag {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--ink-2);
+      background: var(--surface-soft);
+      border: 1px solid var(--border-soft);
+      padding: 2px 7px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+    }
+    .entity-tag:hover, .entity-tag.active {
+      border-color: var(--derived);
+      color: var(--derived);
+      background: var(--derived-soft);
+    }
+
+    .bar-track {
+      width: 56px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      overflow: hidden;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; background: var(--derived); }
+    .bar-fill.core { background: var(--core); }
+    .bar-fill.fading { background: var(--fading); }
+
+    .k-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 35px;
+      padding: 0 8px 0 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    .k-pill input {
+      width: 40px;
+      border: none;
+      background: transparent;
+      padding: 0;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      outline: none;
+    }
+
+    .raw-box {
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.65;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 13px 15px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 400px;
+      overflow-y: auto;
+    }
+    .hl-derived { background: #D7EBE4; color: #12362C; border-radius: 3px; padding: 1px 2px; }
+    .hl-fading { background: #F5E1BE; color: #6B4408; border-radius: 3px; padding: 1px 2px; }
+
+    .empty { padding: 30px 16px; text-align: center; color: var(--ink-3); font-size: 12.5px; }
+
+    /* ==================== TAB 1: OVERVIEW ==================== */
+    .ov-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; flex-wrap: wrap; }
+    .ov-hero { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+    .circles-card { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 410px; padding: 24px; }
+    .circles-svg { width: 100%; max-width: 440px; height: auto; overflow: visible; }
+    .ring-anim { transition: r 0.55s var(--ease), stroke-width 0.35s var(--ease); }
+    .dot-node { cursor: pointer; transition: opacity 0.2s ease; }
+    .ov-caption { margin-top: 8px; min-height: 20px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); text-align: center; }
+
+    .ov-side { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+    .stat-block {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .stat-block:hover { border-color: #C7CEC9; }
+    .stat-block.derived { border-left: 3px solid var(--derived); }
+    .stat-block.core { border-left: 3px solid var(--core); }
+    .stat-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 8px; }
+    .stat-label { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+    .stat-big { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+    .stat-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); flex-wrap: wrap; }
+    .ov-foot { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border-soft); gap: 8px; }
+
+    .viz-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .domain-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-soft); gap: 2px; margin: 12px 0; }
+    .domain-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
+    .domain-dot { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 5px; }
+
+    /* ==================== TAB 2: SEARCH ==================== */
+    .search-shell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      margin-bottom: 14px;
+    }
+    .search-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .search-box { flex: 1 1 340px; position: relative; display: flex; align-items: center; }
+    .search-box .icon { position: absolute; left: 13px; color: var(--ink-3); pointer-events: none; }
+    .search-box input { width: 100%; padding: 10px 38px 10px 36px; font-size: 14px; border-radius: 9px; }
+    .kbd { position: absolute; right: 10px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; }
+
+    .search-subbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 11px;
+      flex-wrap: wrap;
+    }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--ink-2);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .chip:hover { border-color: var(--derived); color: var(--derived); background: var(--derived-soft); }
+
+    .trace-ribbon {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
+      flex-wrap: wrap;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .trace-ribbon.visible { display: flex; }
+    .trace-step {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--canvas);
+      color: var(--ink-3);
+    }
+    .trace-step.active-derived { background: var(--derived-soft); border-color: rgba(31, 79, 67, 0.25); color: var(--derived); font-weight: 500; }
+    .trace-step.active-core { background: var(--core-soft); border-color: rgba(52, 75, 99, 0.25); color: var(--core); font-weight: 500; }
+    .trace-step.active-fading { background: var(--fading-soft); border-color: rgba(173, 111, 23, 0.28); color: var(--fading); font-weight: 500; }
+    .trace-arrow { color: #C2C9C5; }
+
+    .ctx-strip {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .ctx-strip.visible { display: flex; animation: fadeIn 0.16s var(--ease); }
+
+    .split-search { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+
+    .hit-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--derived);
+      border-radius: 10px;
+      padding: 15px 17px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .hit-card.is-core { border-left-color: var(--core); }
+    .hit-card:hover { border-color: #C7CEC9; }
+    .hit-card.selected { border-color: var(--derived); box-shadow: 0 2px 10px rgba(31, 79, 67, 0.06); }
+    .hit-card.is-core.selected { border-color: var(--core); box-shadow: 0 2px 10px rgba(52, 75, 99, 0.06); }
+
+    .hit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .hit-title { font-weight: 600; font-size: 14px; color: var(--ink); letter-spacing: -0.01em; }
+    .hit-summary { font-size: 13px; color: var(--ink-2); margin-bottom: 10px; line-height: 1.55; }
+    .hit-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 9px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .sticky-panel { position: sticky; top: 72px; }
+
+    /* ==================== TAB 3: DERIVED ==================== */
+    .graph-stage {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .graph-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+    .entity-filter-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .graph-wrap {
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      background-color: #F6F8F7;
+      background-image: radial-gradient(#DCE2DE 1px, transparent 1px);
+      background-size: 18px 18px;
+      overflow: hidden;
+    }
+    .graph-svg { width: 100%; height: 365px; display: block; }
+    @keyframes leafFloat {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(4px) rotate(3deg); }
+    }
+    .falling-leaf { animation: leafFloat 5.5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; cursor: pointer; }
+    .graph-legend { display: flex; align-items: center; gap: 16px; margin-top: 10px; font-family: var(--mono); font-size: 11px; color: var(--ink-3); flex-wrap: wrap; }
+
+    .master-detail { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+
+    .list-row {
+      padding: 11px 13px;
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      margin-bottom: 6px;
+      cursor: pointer;
+      background: var(--surface);
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .list-row:hover { border-color: #C7CEC9; }
+    .list-row.active { border-color: var(--derived); background: #FBFDFC; }
+
+    .fact-list { list-style: none; padding: 0; margin: 0 0 14px; }
+    .fact-list li {
+      position: relative;
+      padding: 6px 0 6px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+    .fact-list li:last-child { border-bottom: none; }
+    .fact-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 13px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--derived);
+    }
+
+    /* ==================== TAB 4: CORE (CHUNK-FIRST) ==================== */
+    .core-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .core-cas-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .ingest-drawer { display: none; margin-bottom: 14px; }
+    .ingest-drawer.open { display: block; animation: fadeIn 0.18s var(--ease); }
+
+    .chunk-stream { max-height: 640px; overflow-y: auto; padding-right: 2px; }
+    .chunk-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--core);
+      border-radius: 9px;
+      padding: 12px 14px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .chunk-card.is-hot { border-left-color: var(--fading); }
+    .chunk-card.is-distilled { border-left-color: var(--derived); }
+    .chunk-card:hover { border-color: #C7CEC9; }
+    .chunk-card.active { border-color: var(--core); box-shadow: 0 2px 10px rgba(52, 75, 99, 0.07); }
+    .chunk-card.is-distilled.active { border-color: var(--derived); }
+
+    .chunk-preview {
+      font-size: 12.5px;
+      color: var(--ink-2);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin: 6px 0 8px;
+    }
+
+    /* ==================== TAB 5: DISTILL (2 SUB-TABS) ==================== */
+    .distill-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .distill-pane { display: none; }
+    .distill-pane.active { display: block; animation: fadeIn 0.18s var(--ease); }
+
+    .queue-summary {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+    .form-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11px; font-weight: 600; color: var(--ink-3); letter-spacing: 0.05em; text-transform: uppercase; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th {
+      text-align: left;
+      padding: 9px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-3);
+      border-bottom: 1px solid var(--border);
+    }
+    td { padding: 10px 10px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+
+    /* ==================== MODALS ==================== */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(24, 28, 26, 0.3);
+      backdrop-filter: blur(3px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 80;
+      padding: 20px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 520px;
+      max-height: 86vh;
+      overflow-y: auto;
+      padding: 22px;
+      box-shadow: 0 20px 50px rgba(24, 28, 26, 0.14);
+    }
+    .modal.wide { max-width: 780px; }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .modal-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+
+    @media (max-width: 960px) {
+      .ov-hero, .viz-row, .split-search, .master-detail, .queue-summary { grid-template-columns: 1fr; }
+      .sticky-panel { position: static; }
+      .topbar { padding: 0 14px; }
+      .main { padding: 16px 14px 40px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- ==================== TOP BAR ==================== -->
+  <header class="topbar">
+    <div class="brand" id="brand-home" title="Overview">
+      <svg width="24" height="24" viewBox="0 0 28 28" fill="none">
+        <circle cx="14" cy="14" r="12" stroke="#1F4F43" stroke-width="1.8" fill="#EBF2EF" />
+        <circle cx="14" cy="14" r="5.5" stroke="#344B63" stroke-width="1.8" fill="#FFFFFF" />
+        <circle cx="22.8" cy="8.2" r="2.1" fill="#1F4F43" />
+      </svg>
+      <span class="brand-word">ruminex</span>
+      <span class="live-dot" id="live-dot" title="Online"></span>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Workspace">
+      <button class="nav-tab active" data-tab="overview">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+        Overview
+      </button>
+      <button class="nav-tab" data-tab="search">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        Search
+      </button>
+      <button class="nav-tab" data-tab="core">
+        <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/></svg>
+        Core
+        <span class="nav-count" id="nav-core-count">0</span>
+      </button>
+      <button class="nav-tab" data-tab="distill">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M3 12h3M18 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+        Distill
+      </button>
+      <button class="nav-tab" data-tab="derived">
+        <svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9 15.7 7.1M8.3 13.1 15.7 16.9"/></svg>
+        Derived
+        <span class="nav-count" id="nav-derived-count">0</span>
+      </button>
+    </nav>
+
+    <div class="top-tools">
+      <select id="bucket-select" class="bucket-select" aria-label="Bucket"></select>
+      <button class="pill" id="open-embedder-btn" title="Embedder">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>
+        <span class="mono" id="embedder-pill">local</span>
+      </button>
+      <button class="pill icon-only" id="open-verify-btn" title="Verify blake3">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9 4.5-.5 8-4 8-9V7l-8-4z"/><path d="m9 12 2 2 4-4"/></svg>
+      </button>
+      <button class="pill icon-only" id="open-token-btn" title="Auth Token">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M19 4l2 2"/></svg>
+      </button>
+      <button class="pill icon-only" id="refresh-btn" title="Refresh">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- ==================== TAB 1: OVERVIEW ==================== -->
+    <section id="tab-overview" class="view active">
+      <div class="ov-bar">
+        <div class="seg" role="group" aria-label="Metric">
+          <button id="mode-hits-btn" class="active">Hits</button>
+          <button id="mode-disk-btn">Disk</button>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="pill" id="ov-sched-pill" title="Distill schedule">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span class="mono" id="ov-next-label">Nightly · 02:00</span>
+          </button>
+          <button class="pill primary" id="ov-distill-btn">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M3 12h3M18 12h3"/></svg>
+            Distill
+          </button>
+        </div>
+      </div>
+
+      <div class="ov-hero">
+        <div class="card circles-card">
+          <svg id="concentric-svg" class="circles-svg" viewBox="0 0 440 400" role="img" aria-label="Derived and Core memory"></svg>
+          <div class="ov-caption" id="ov-caption">Derived · Core</div>
+        </div>
+
+        <div class="card ov-side">
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <div class="stat-block derived" id="ov-derived-card">
+              <div class="stat-head">
+                <span class="stat-label" style="color:var(--derived);">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>
+                  Derived
+                </span>
+                <span class="stat-big" id="ov-derived-val">0</span>
+              </div>
+              <div class="stat-meta">
+                <span id="ov-derived-sub">0 active</span>
+                <span id="ov-derived-lat">—</span>
+              </div>
+            </div>
+
+            <div class="stat-block core" id="ov-core-card">
+              <div class="stat-head">
+                <span class="stat-label" style="color:var(--core);">
+                  <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor" fill-opacity="0.2"/></svg>
+                  Core
+                </span>
+                <span class="stat-big" id="ov-core-val">0</span>
+              </div>
+              <div class="stat-meta">
+                <span id="ov-core-sub">0 chunks</span>
+                <span id="ov-core-lat">—</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="ov-foot">
+            <span class="mono muted" id="ov-store-meta">—</span>
+            <div style="display:flex; gap:6px;">
+              <button class="pill soft-derived" id="ov-goto-search">Search →</button>
+              <button class="pill" id="ov-goto-core">+ Core</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="viz-row">
+        <div class="card">
+          <div class="kicker">Pruning</div>
+          <svg id="funnel-svg" viewBox="0 0 320 68" width="100%" height="68"></svg>
+          <div class="mono muted" id="funnel-sub" style="margin-top:4px;">—</div>
+        </div>
+        <div class="card">
+          <div class="kicker">Latency</div>
+          <svg id="latency-svg" viewBox="0 0 320 68" width="100%" height="68"></svg>
+          <div class="mono muted" id="latency-sub" style="margin-top:4px;">—</div>
+        </div>
+        <div class="card">
+          <div class="kicker">Domains</div>
+          <div id="domain-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: SEARCH ==================== -->
+    <section id="tab-search" class="view">
+      <div class="search-shell">
+        <div class="search-bar">
+          <div class="search-box">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="search-input" type="text" placeholder="Search Derived & Core…" />
+            <span class="kbd">/</span>
+          </div>
+          <select id="search-policy" aria-label="Policy">
+            <option value="blended" selected>Blended (Derived + Core)</option>
+            <option value="derived_then_ingested">Derived → Core</option>
+            <option value="derived_only">Derived only</option>
+            <option value="ingested_only">Core only</option>
+          </select>
+          <label class="k-pill" title="Number of results (k)">
+            <span class="mono muted">k</span>
+            <input id="search-k" type="number" min="1" max="50" value="10" aria-label="Number of results k" />
+          </label>
+          <select id="search-schema" aria-label="Schema">
+            <option value="">No schema</option>
+          </select>
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+            <input type="checkbox" id="search-exact" /> exact
+          </label>
+          <button class="pill primary" id="search-run-btn" style="padding:9px 18px;">Recall</button>
+        </div>
+
+        <div class="search-subbar">
+          <div class="chips">
+            <button class="chip" data-q="how does derived memory escalate to core when confidence drops?">Escalation</button>
+            <button class="chip" data-q="INC-402 payments-api connection pool exhaustion">INC-402</button>
+            <button class="chip" data-q="enterprise billing policy v2 60-day refund window">Billing v2</button>
+            <button class="chip" data-q="blake3 pack segments SIGKILL crash recovery">CAS recovery</button>
+          </div>
+        </div>
+
+        <div class="trace-ribbon" id="search-trace"></div>
+      </div>
+
+      <div class="ctx-strip" id="ctx-strip">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span class="badge derived">Context</span>
+          <span class="mono muted-2" id="ctx-stats">0 pinned · 0 tok</span>
+          <div class="bar-track" style="width:110px; height:5px;"><div id="ctx-bar" class="bar-fill" style="width:0%"></div></div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="pill" id="ctx-copy-btn">Copy JSON</button>
+          <button class="pill" id="ctx-clear-btn">Clear</button>
+        </div>
+      </div>
+
+      <div class="split-search" id="search-results-grid">
+        <div id="search-hits"><div class="card empty">Search across Derived knowledge and Core chunks.</div></div>
+        <div class="card sticky-panel" id="search-inspector">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
+            <div class="kicker" id="search-inspector-title" style="margin:0;">Inspector</div>
+            <div class="seg" id="search-insp-mode" style="display:none;">
+              <button class="active" data-m="raw">Raw</button>
+              <button data-m="expand">± Context</button>
+              <button data-m="hop">+1 Hop</button>
+            </div>
+          </div>
+          <div id="search-inspector-body" class="empty">Run a query to inspect grounding proof.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: DERIVED ==================== -->
+    <section id="tab-derived" class="view">
+      <div class="graph-stage">
+        <div class="graph-head">
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div class="seg">
+              <button id="graph-mode-all" class="active">Graph</button>
+              <button id="graph-mode-ego">Focus</button>
+            </div>
+            <div class="seg" id="derived-filter-group">
+              <button class="active" data-f="all">All</button>
+              <button data-f="active">Active</button>
+              <button data-f="fading">Fading</button>
+              <button data-f="shed">Shed</button>
+            </div>
+          </div>
+          <button class="pill primary" id="derived-distill-btn">Distill</button>
+        </div>
+
+        <div class="entity-filter-bar" id="derived-entity-bar"></div>
+
+        <div class="graph-wrap">
+          <svg id="memory-graph-svg" class="graph-svg" viewBox="0 0 960 365"></svg>
+        </div>
+
+        <div class="graph-legend">
+          <span><span style="color:var(--derived);">●</span> Active statement</span>
+          <span><span style="color:var(--fading);">◐</span> Fading leaf</span>
+          <span><span style="color:var(--ink-3);">○</span> Shed leaf</span>
+          <span><span style="color:var(--core);">■</span> Core chunk</span>
+          <span><span style="color:var(--teal);">━━</span> RELATES_TO</span>
+          <span><span style="color:var(--fading);">╌╌</span> SUPERSEDES</span>
+        </div>
+      </div>
+
+      <div class="master-detail">
+        <div class="card">
+          <div class="kicker">Statements</div>
+          <div id="derived-list" style="max-height:560px; overflow-y:auto;"></div>
+        </div>
+        <div class="card sticky-panel" id="derived-detail">
+          <div class="kicker">Atomic Statement</div>
+          <div class="empty">Select a statement.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: CORE (CHUNKS) ==================== -->
+    <section id="tab-core" class="view">
+      <div class="card core-cas-card">
+        <div style="flex:1 1 360px;">
+          <svg id="cas-pack-svg" viewBox="0 0 460 44" width="100%" height="44"></svg>
+        </div>
+        <div class="mono muted" id="cas-pack-meta">—</div>
+        <button class="pill primary" id="open-ingest-btn">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+          Ingest
+        </button>
+      </div>
+
+      <div class="core-bar">
+        <div class="seg" id="core-filter-group">
+          <button class="active" data-f="all">All Chunks</button>
+          <button data-f="hot">Hot</button>
+          <button data-f="distilled">Distilled</button>
+          <button data-f="cold">Cold</button>
+        </div>
+        <input id="core-search-input" type="text" placeholder="Filter by key, domain, or hash…" style="width:260px;" />
+      </div>
+
+      <div class="master-detail">
+        <div class="chunk-stream" id="core-chunk-list"></div>
+        <div class="card sticky-panel" id="core-chunk-detail">
+          <div class="kicker">Core Chunk</div>
+          <div class="empty">Select a chunk.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: DISTILL (4 SUB-TABS) ==================== -->
+    <section id="tab-distill" class="view">
+      <div class="distill-bar">
+        <div class="seg" id="distill-subtabs">
+          <button class="active" data-sub="history">Run History</button>
+          <button data-sub="schedules">Schedules <span class="nav-count" id="tab-sched-count">0</span></button>
+          <button data-sub="hot">Hot Core <span class="nav-count" id="q-hot-count">0</span></button>
+          <button data-sub="fading">Fading Leaves <span class="nav-count" id="q-fading-count">0</span></button>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="pill static mono" id="distill-env-badge" title="Configured via .env">local-knowledge-v1 · .env</span>
+          <button class="pill" id="open-diff-btn">Replay Diff</button>
+          <button class="pill primary" id="ds-run-btn">Distill Now</button>
+        </div>
+      </div>
+
+      <!-- Sub-tab 1: Run History -->
+      <div id="distill-pane-history" class="distill-pane active">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <div class="kicker" style="margin:0;">Run History</div>
+            <span class="mono muted" id="ds-run-status"></span>
+          </div>
+          <div class="table-wrap" id="distill-runs-table"></div>
+        </div>
+      </div>
+
+      <!-- Sub-tab 2: Schedules -->
+      <div id="distill-pane-schedules" class="distill-pane">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+            <div class="kicker" style="margin:0;">Distill Schedules</div>
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span class="mono muted" id="ds-status"></span>
+              <button class="pill primary" id="open-schedule-modal-btn">
+                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                New Schedule
+              </button>
+            </div>
+          </div>
+          <div class="table-wrap" id="schedules-table"></div>
+          <div class="mono muted" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-soft); font-size:11px;">
+            Extractor configured via <span style="color:var(--ink-2);">.env</span> (<span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_KIND</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_MODEL</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_BASE_URL</span>)
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-tab 3: Hot Core Queued -->
+      <div id="distill-pane-hot" class="distill-pane">
+        <div class="card">
+          <div class="kicker">Hot Core · Ready to Distill</div>
+          <div id="distill-hot-core"></div>
+        </div>
+      </div>
+
+      <!-- Sub-tab 4: Fading Leaves Queued -->
+      <div id="distill-pane-fading" class="distill-pane">
+        <div class="card">
+          <div class="kicker">Fading Leaves · Queued to Shed</div>
+          <div id="distill-fading-leaves"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL: Ingest Core Chunk ==================== -->
+  <div class="modal-bg" id="modal-ingest">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Ingest to Core</h3>
+        <button class="pill" data-close="modal-ingest">Close</button>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Key</label><input id="ing-key" type="text" placeholder="docs/note.md" /></div>
+        <div class="field"><label>Metadata</label><input id="ing-meta" type="text" placeholder="domain=ops" /></div>
+      </div>
+      <div class="field" style="margin-bottom:12px;">
+        <label>Content</label>
+        <textarea id="ing-text" rows="5" placeholder="Markdown, JSON, or text…"></textarea>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <input id="ing-file" type="file" style="font-size:12px; padding:2px; border:none;" />
+        <label class="mono muted-2"><input type="checkbox" id="ing-index-now" checked /> index</label>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; padding-top:12px; border-top:1px solid var(--border-soft);">
+        <span class="mono muted" id="ing-status"></span>
+        <button class="pill primary" id="ing-submit-btn">Save to Core</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Create Schedule ==================== -->
+  <div class="modal-bg" id="modal-schedule">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>New Distill Schedule</h3>
+        <button class="pill" data-close="modal-schedule">Close</button>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Name</label><input id="sch-name" type="text" placeholder="Nightly Core → Derived" /></div>
+        <div class="field">
+          <label>Cadence</label>
+          <select id="sch-cadence">
+            <option value="nightly">Nightly</option>
+            <option value="every_6h">Every 6h</option>
+            <option value="hourly">Hourly</option>
+            <option value="weekly">Weekly</option>
+            <option value="manual">Manual</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>Hour (UTC)</label><input id="sch-hour" type="number" min="0" max="23" value="2" /></div>
+        <div class="field"><label>Minute</label><input id="sch-min" type="number" min="0" max="59" value="0" /></div>
+      </div>
+      <div class="form-row-3">
+        <div class="field"><label>Promote ≥ Hits</label><input id="sch-hits" type="number" min="1" max="50" value="2" /></div>
+        <div class="field"><label>Shed ≥ Misses</label><input id="sch-misses" type="number" min="1" max="50" value="3" /></div>
+        <div class="field"><label>Min Vitality</label><input id="sch-vitality" type="number" step="0.05" min="0.05" max="0.95" value="0.25" /></div>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; padding-top:12px; border-top:1px solid var(--border-soft);">
+        <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" id="sch-enabled" checked /> active
+        </label>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="mono muted" id="sch-modal-status"></span>
+          <button class="pill primary" id="sch-create-btn">Create Schedule</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Replay Diff Inspector ==================== -->
+  <div class="modal-bg" id="modal-diff">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3>Replay Diff Inspector</h3>
+        <button class="pill" data-close="modal-diff">Close</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+        <span class="mono muted">Before</span>
+        <select id="diff-base"></select>
+        <span class="mono muted">→ After</span>
+        <select id="diff-target"></select>
+        <button class="pill primary" id="run-diff-btn">Compare</button>
+      </div>
+      <div id="diff-output"><div class="empty">Select two snapshots.</div></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Embedder ==================== -->
+  <div class="modal-bg" id="modal-embedder">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Embedder</h3>
+        <button class="pill" data-close="modal-embedder">Close</button>
+      </div>
+      <div class="seg" style="margin-bottom:14px;">
+        <button id="emb-tab-local" class="active">Local</button>
+        <button id="emb-tab-http">OpenAI / Ollama</button>
+      </div>
+      <div id="emb-local-fields">
+        <div class="field" style="margin-bottom:12px;"><label>Dimensions</label><input id="emb-dim" type="number" min="32" max="4096" step="32" value="256" /></div>
+      </div>
+      <div id="emb-http-fields" style="display:none;">
+        <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="emb-url" type="text" placeholder="http://localhost:11434/v1" /></div>
+        <div class="form-row">
+          <div class="field"><label>Model</label><input id="emb-model" type="text" placeholder="nomic-embed-text" /></div>
+          <div class="field"><label>API Key</label><input id="emb-key" type="password" placeholder="Optional" /></div>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px;">
+        <label class="mono muted-2"><input type="checkbox" id="emb-reembed" checked /> re-embed</label>
+        <button class="pill primary" id="emb-apply-btn">Apply</button>
+      </div>
+      <div class="mono muted" id="emb-status" style="margin-top:8px;"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Verify ==================== -->
+  <div class="modal-bg" id="modal-verify">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>blake3 Integrity</h3>
+        <button class="pill" data-close="modal-verify">Close</button>
+      </div>
+      <div id="verify-output"><div class="empty">Verifying…</div></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Token ==================== -->
+  <div class="modal-bg" id="modal-token">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Bearer Token</h3>
+        <button class="pill" data-close="modal-token">Close</button>
+      </div>
+      <div class="field" style="margin-bottom:12px;"><label>Token</label><input id="token-input" type="password" placeholder="Leave blank if open" /></div>
+      <button class="pill primary" id="token-save-btn">Save</button>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      bucket: 'default',
+      token: localStorage.getItem('ruminex_token') || '',
+      tab: 'overview',
+      circleMode: 'hits',
+      stats: null,
+      embedder: null,
+      extractor: null,
+      schedules: [],
+      schedule: null,
+      distillRuns: [],
+      epochs: [],
+      graph: null,
+      memories: [],
+      objects: [],
+      chunks: [],
+      schemas: [],
+      candidates: [],
+      selectedMemoryId: null,
+      selectedChunkId: null,
+      selectedHitIdx: 0,
+      searchInspMode: 'raw',
+      derivedGraphMode: 'all',
+      derivedFilter: 'all',
+      derivedEntityFilter: null,
+      coreFilter: 'all',
+      coreSearch: '',
+      distillSubtab: 'history',
+      lastSearchResp: null,
+      pinnedContext: [],
+      embMode: 'local',
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+
+    function fmtBytes(b) {
+      if (!b || b < 1024) return `${b || 0} B`;
+      if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB`;
+      if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+      return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    }
+
+    function fmtTime(ms) {
+      if (!ms) return '—';
+      const d = new Date(ms);
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' + d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+
+    function fmtRelTime(ms) {
+      if (!ms) return 'Manual';
+      const diffMin = Math.round((ms - Date.now()) / 60000);
+      if (diffMin <= 1) return 'Due now';
+      if (diffMin < 60) return `in ${diffMin}m`;
+      const h = Math.floor(diffMin / 60);
+      const m = diffMin % 60;
+      return `in ${h}h ${m}m`;
+    }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      const res = await fetch(path, { ...opts, headers });
+      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      return res.json();
+    }
+
+    async function apiText(path) {
+      const headers = {};
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      const res = await fetch(path, { headers });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.text();
+    }
+
+    function highlightBytes(text, byteStart, byteEnd, cls = 'hl-derived') {
+      const enc = new TextEncoder();
+      const dec = new TextDecoder();
+      const bytes = enc.encode(text);
+      const s = Math.max(0, Math.min(byteStart || 0, bytes.length));
+      const e = Math.max(s, Math.min(byteEnd || bytes.length, bytes.length));
+      return `${esc(dec.decode(bytes.slice(0, s)))}<mark class="${cls}">${esc(dec.decode(bytes.slice(s, e)))}</mark>${esc(dec.decode(bytes.slice(e)))}`;
+    }
+
+    function nodeTitle(m) {
+      if (m.title && m.title.trim()) return m.title.trim();
+      if (m.source_refs && m.source_refs[0]) return m.source_refs[0].key.split('/').pop();
+      return m.memory_id.slice(0, 12);
+    }
+
+    function memStatus(m) {
+      if (m.retired) return 'shed';
+      if (m.stale) return 'fading';
+      const v = typeof m.vitality === 'number' ? m.vitality : 1.0;
+      if (v < 0.45) return 'fading';
+      return 'active';
+    }
+
+    /* ==================== NAVIGATION ==================== */
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll('.nav-tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
+      document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === `tab-${tab}`));
+      if (tab === 'overview') renderOverview();
+      if (tab === 'derived') { renderDerivedEntities(); renderDerivedList(); renderMemoryGraph(); }
+      if (tab === 'core') { renderCasPackBar(); renderChunkList(); }
+      if (tab === 'distill') renderDistillTab();
+      if (tab === 'search') setTimeout(() => $('search-input').focus(), 40);
+    }
+
+    document.querySelectorAll('.nav-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    $('brand-home').addEventListener('click', () => switchTab('overview'));
+    $('ov-derived-card').addEventListener('click', () => switchTab('derived'));
+    $('ov-core-card').addEventListener('click', () => switchTab('core'));
+    $('ov-sched-pill').addEventListener('click', () => { switchTab('distill'); switchDistillSubtab('schedules'); });
+    $('ov-goto-search').addEventListener('click', () => switchTab('search'));
+    $('ov-goto-core').addEventListener('click', () => openIngestModal());
+
+    function openIngestModal() {
+      $('ing-status').textContent = '';
+      $('modal-ingest').classList.add('open');
+      setTimeout(() => $('ing-key').focus(), 40);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+        e.preventDefault();
+        switchTab('search');
+      }
+      if (e.key === 'Escape') {
+        document.querySelectorAll('.modal-bg.open').forEach((m) => m.classList.remove('open'));
+      }
+    });
+
+    /* ==================== DATA REFRESH ==================== */
+    async function refreshAll() {
+      try {
+        const [stats, buckets, embedder, extractor, schedules, runs, epochs] = await Promise.all([
+          api('/v1/stats'),
+          api('/v1/buckets'),
+          api('/v1/embedder'),
+          api('/v1/extractor'),
+          api('/v1/distill/schedules'),
+          api('/v1/distill/runs?limit=30'),
+          api('/v1/epochs'),
+        ]);
+        state.stats = stats;
+        state.embedder = embedder;
+        state.extractor = extractor;
+        state.schedules = schedules || [];
+        state.schedule = state.schedules.find((s) => s.enabled && s.cadence !== 'manual') || state.schedules[0] || null;
+        state.distillRuns = runs;
+        state.epochs = epochs;
+
+        const bucketList = buckets.length ? buckets : ['default'];
+        if (!bucketList.includes(state.bucket)) state.bucket = bucketList[0];
+        $('bucket-select').innerHTML = bucketList.map((b) => `<option value="${esc(b)}" ${b === state.bucket ? 'selected' : ''}>${esc(b)}</option>`).join('');
+        $('embedder-pill').textContent = `${embedder.name.replace('local-deterministic-', 'local-')} · ${embedder.dim}d`;
+        $('live-dot').style.background = 'var(--derived)';
+
+        const [graph, memories, objects, chunks, schemas, candidates] = await Promise.all([
+          api(`/v1/graph/${encodeURIComponent(state.bucket)}`),
+          api(`/v1/memories/${encodeURIComponent(state.bucket)}?include_retired=true`),
+          api(`/v1/objects/${encodeURIComponent(state.bucket)}`),
+          api(`/v1/chunks/${encodeURIComponent(state.bucket)}?limit=250`),
+          api(`/v1/schemas/${encodeURIComponent(state.bucket)}`),
+          api(`/v1/candidates/${encodeURIComponent(state.bucket)}?limit=30`),
+        ]);
+        state.graph = graph;
+        state.memories = memories;
+        state.objects = objects;
+        state.chunks = chunks;
+        state.schemas = schemas;
+        state.candidates = candidates;
+
+        $('nav-derived-count').textContent = memories.filter((m) => !m.retired).length;
+        $('nav-core-count').textContent = chunks.length;
+
+        $('search-schema').innerHTML = `<option value="">No schema</option>` +
+          schemas.map((s) => `<option value="${esc(s.name)}@${esc(s.version)}">${esc(s.name)}@${esc(s.version)}</option>`).join('');
+
+        if (!state.selectedMemoryId && memories.length) state.selectedMemoryId = memories[0].memory_id;
+        if (!state.selectedChunkId && chunks.length) state.selectedChunkId = chunks[0].span_id;
+
+        renderOverview();
+        renderDerivedEntities();
+        renderDerivedList();
+        renderMemoryGraph();
+        renderCasPackBar();
+        renderChunkList();
+        renderDistillTab();
+      } catch (err) {
+        $('live-dot').style.background = 'var(--danger)';
+        console.error(err);
+      }
+    }
+
+    $('bucket-select').addEventListener('change', (e) => {
+      state.bucket = e.target.value;
+      state.selectedMemoryId = null;
+      state.selectedChunkId = null;
+      state.derivedEntityFilter = null;
+      refreshAll();
+    });
+    $('refresh-btn').addEventListener('click', refreshAll);
+
+    /* ==================== TAB 1: OVERVIEW ==================== */
+    $('mode-hits-btn').addEventListener('click', () => {
+      state.circleMode = 'hits';
+      $('mode-hits-btn').classList.add('active');
+      $('mode-disk-btn').classList.remove('active');
+      renderOverview();
+    });
+    $('mode-disk-btn').addEventListener('click', () => {
+      state.circleMode = 'disk';
+      $('mode-disk-btn').classList.add('active');
+      $('mode-hits-btn').classList.remove('active');
+      renderOverview();
+    });
+
+    function renderOverview() {
+      const st = state.stats;
+      if (!st) return;
+
+      const sched = state.schedule;
+      if (sched) {
+        const hh = String(sched.run_at_hour_utc || 0).padStart(2, '0');
+        const mm = String(sched.run_at_minute || 0).padStart(2, '0');
+        $('ov-next-label').textContent = !sched.enabled || sched.cadence === 'manual'
+          ? 'Manual'
+          : sched.cadence === 'nightly' ? `Nightly · ${hh}:${mm}`
+          : sched.cadence === 'hourly' ? 'Hourly'
+          : sched.cadence === 'every_6h' ? 'Every 6h'
+          : `Weekly · ${hh}:${mm}`;
+      }
+
+      const activeCnt = state.memories.filter((m) => memStatus(m) === 'active').length;
+      const fadingCnt = state.memories.filter((m) => memStatus(m) === 'fading').length;
+      const shedCnt = state.memories.filter((m) => memStatus(m) === 'shed').length;
+      const hotCore = state.chunks.filter((c) => c.hit_count >= (sched ? sched.min_core_hits : 2)).length;
+
+      const dHits = st.tier1_hits || 0;
+      const cHits = st.tier2_hits || 0;
+      const dBytes = st.tier1_bytes || 0;
+      const cBytes = st.tier2_bytes || 0;
+
+      const isHits = state.circleMode === 'hits';
+      const dVal = isHits ? dHits : dBytes;
+      const cVal = isHits ? cHits : cBytes;
+      const tot = Math.max(dVal + cVal, 1);
+      const dPct = (dVal / tot) * 100;
+      const cPct = (cVal / tot) * 100;
+
+      $('ov-derived-val').textContent = isHits ? `${dHits}` : fmtBytes(dBytes);
+      $('ov-core-val').textContent = isHits ? `${cHits}` : fmtBytes(cBytes);
+      $('ov-derived-sub').textContent = `${activeCnt} active · ${fadingCnt} fading · ${shedCnt} shed`;
+      $('ov-core-sub').textContent = `${state.chunks.length} chunks · ${hotCore} hot`;
+      $('ov-derived-lat').textContent = st.tier1_avg_latency_ms > 0 ? `${st.tier1_avg_latency_ms.toFixed(1)} ms` : '—';
+      $('ov-core-lat').textContent = st.tier2_avg_latency_ms > 0 ? `${st.tier2_avg_latency_ms.toFixed(1)} ms` : '—';
+      $('ov-store-meta').textContent = `${st.unique_chunk_count} blake3 chunks · ${st.pack_segment_count} pack`;
+
+      renderConcentricSvg(dVal, cVal, dPct, cPct, isHits);
+      renderPruningSvg(st);
+      renderLatencySvg(st);
+      renderDomains();
+    }
+
+    function renderConcentricSvg(dVal, cVal, dPct, cPct, isHits) {
+      const cx = 220, cy = 200;
+      const outerR = Math.round(132 + (dPct / 100) * 44);
+      const minCore = 52;
+      const maxCore = Math.max(outerR - 30, 74);
+      const innerR = Math.round(minCore + (cPct / 100) * (maxCore - minCore));
+
+      const mems = state.memories.slice(0, 12);
+      const hotCands = state.candidates.filter((c) => c.hit_count >= 2).slice(0, 10);
+
+      let svg = `
+        <defs>
+          <radialGradient id="coreGrad" cx="45%" cy="38%" r="65%">
+            <stop offset="0%" stop-color="#F6F8FA"/>
+            <stop offset="100%" stop-color="#DCE4EC"/>
+          </radialGradient>
+        </defs>
+        <circle class="ring-anim" cx="${cx}" cy="${cy}" r="${outerR}" fill="#EBF2EF" fill-opacity="0.58" stroke="#1F4F43" stroke-width="1.6"/>
+        <circle class="ring-anim" cx="${cx}" cy="${cy}" r="${innerR}" fill="url(#coreGrad)" stroke="#344B63" stroke-width="1.6"/>
+      `;
+
+      const activeMems = mems.filter((m) => !m.retired);
+      const shedMems = mems.filter((m) => m.retired);
+      const orbR = Math.min(outerR - 15, (outerR + innerR) / 2 + 4);
+      const dotPos = [];
+      activeMems.forEach((m, i) => {
+        const angle = (-Math.PI / 2) + (i / Math.max(activeMems.length, 1)) * Math.PI * 2;
+        const status = memStatus(m);
+        const rOff = status === 'fading' ? orbR + 10 : orbR;
+        dotPos.push({
+          x: cx + Math.cos(angle) * rOff,
+          y: cy + Math.sin(angle) * rOff,
+          m,
+          status,
+          dotR: 4.5 + Math.min(4.5, (m.hit_count || 0) * 0.7),
+        });
+      });
+
+      if (state.graph && dotPos.length > 1) {
+        const byId = new Map(dotPos.map((d) => [d.m.memory_id, d]));
+        for (const e of state.graph.edges) {
+          if (e.kind !== 'RELATES_TO' && e.kind !== 'REFINED_BY') continue;
+          const a = byId.get(e.from_id), b = byId.get(e.to_id);
+          if (!a || !b) continue;
+          const color = e.kind === 'REFINED_BY' ? '#AD6F17' : '#277682';
+          svg += `<path d="M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${cx} ${cy} ${b.x.toFixed(1)} ${b.y.toFixed(1)}" fill="none" stroke="${color}" stroke-opacity="0.28" stroke-width="1.2" ${e.kind === 'REFINED_BY' ? 'stroke-dasharray="3 3"' : ''}/>`;
+        }
+      }
+
+      for (const d of dotPos) {
+        const fill = d.status === 'fading' ? '#AD6F17' : '#1F4F43';
+        const vit = Math.round(((typeof d.m.vitality === 'number' ? d.m.vitality : 1) * 100));
+        svg += `
+          <g class="dot-node" data-mid="${esc(d.m.memory_id)}" data-tip="${esc(nodeTitle(d.m))} · ${esc(d.m.kind || 'fact')} · ${d.m.hit_count} hits · ${vit}%">
+            ${d.status === 'fading' ? `<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${(d.dotR + 3.5).toFixed(1)}" fill="none" stroke="#AD6F17" stroke-opacity="0.4" stroke-dasharray="2 2"/>` : ''}
+            <circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${d.dotR.toFixed(1)}" fill="${fill}" stroke="#FFFFFF" stroke-width="1.4"/>
+          </g>
+        `;
+      }
+
+      shedMems.slice(0, 4).forEach((m, i) => {
+        const angle = Math.PI * 0.68 + i * 0.28;
+        const x = cx + Math.cos(angle) * (outerR + 18);
+        const y = cy + Math.sin(angle) * (outerR + 18);
+        svg += `
+          <g class="dot-node falling-leaf" data-mid="${esc(m.memory_id)}" data-tip="${esc(nodeTitle(m))} · shed">
+            <line x1="${(cx + Math.cos(angle) * outerR).toFixed(1)}" y1="${(cy + Math.sin(angle) * outerR).toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#838E88" stroke-opacity="0.35" stroke-dasharray="2 3"/>
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#FFFFFF" stroke="#838E88" stroke-width="1.4"/>
+          </g>
+        `;
+      });
+
+      hotCands.forEach((c, i) => {
+        const angle = (i / Math.max(hotCands.length, 1)) * Math.PI * 2 + 0.35;
+        const x = cx + Math.cos(angle) * (innerR - 9);
+        const y = cy + Math.sin(angle) * (innerR - 9);
+        const key = c.source_ref ? c.source_ref.key : c.span_id;
+        svg += `<circle class="dot-node" data-tip="Core · ${esc(key)} · ${c.hit_count} hits" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#AD6F17" fill-opacity="0.82"/>`;
+      });
+
+      const dLabel = isHits ? `${dVal} hits` : fmtBytes(dVal);
+      const cLabel = isHits ? `${cVal}` : fmtBytes(cVal);
+      svg += `
+        <g transform="translate(${cx}, ${(cy - outerR - 14).toFixed(1)})">
+          <rect x="-86" y="-12" width="172" height="22" rx="11" fill="#FFFFFF" stroke="#E2E6E3"/>
+          <text x="0" y="3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#1F4F43">DERIVED · ${esc(dLabel)} (${dPct.toFixed(0)}%)</text>
+        </g>
+        <text x="${cx}" y="${cy - 14}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="#525C57">CORE</text>
+        <text x="${cx}" y="${cy + 10}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="700" fill="#181C1A">${esc(cLabel)}</text>
+        <text x="${cx}" y="${cy + 26}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#838E88">${cPct.toFixed(0)}%</text>
+      `;
+
+      const el = $('concentric-svg');
+      el.innerHTML = svg;
+      el.querySelectorAll('.dot-node').forEach((node) => {
+        node.addEventListener('mouseenter', () => { $('ov-caption').textContent = node.dataset.tip || 'Derived · Core'; });
+        node.addEventListener('mouseleave', () => { $('ov-caption').textContent = 'Derived · Core'; });
+        if (node.dataset.mid) {
+          node.addEventListener('click', () => {
+            state.selectedMemoryId = node.dataset.mid;
+            switchTab('derived');
+            loadDerivedDetail(node.dataset.mid);
+          });
+        }
+      });
+    }
+
+    function renderPruningSvg(st) {
+      const pruned = st.total_pruned_candidates || 0;
+      const scanned = st.total_scanned_candidates || 0;
+      const tot = Math.max(pruned + scanned, 1);
+      const ratio = (pruned / tot) * 100;
+      const scanW = Math.max(12, ((scanned / tot) * 300));
+      const pruneW = Math.max(0, 300 - scanW);
+      $('funnel-svg').innerHTML = `
+        <rect x="4" y="14" width="300" height="14" rx="7" fill="#ECF1F6"/>
+        <rect x="4" y="14" width="${pruneW.toFixed(1)}" height="14" rx="7" fill="#DCE5E1"/>
+        <rect x="${(4 + pruneW).toFixed(1)}" y="14" width="${scanW.toFixed(1)}" height="14" rx="7" fill="#344B63"/>
+        <text x="4" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="18" font-weight="700" fill="#181C1A">${ratio.toFixed(0)}%</text>
+        <text x="58" y="49" font-family="JetBrains Mono, monospace" font-size="11" fill="#838E88">pruned before exact rank</text>
+      `;
+      $('funnel-sub').textContent = `${pruned.toLocaleString()} skipped · ${scanned.toLocaleString()} scored`;
+    }
+
+    function renderLatencySvg(st) {
+      const t1 = st.tier1_avg_latency_ms || 0;
+      const t2 = st.tier2_avg_latency_ms || 0;
+      const mx = Math.max(t1, t2, 1);
+      const w1 = Math.max(10, (t1 / mx) * 190);
+      const w2 = Math.max(10, (t2 / mx) * 190);
+      $('latency-svg').innerHTML = `
+        <text x="4" y="18" font-family="JetBrains Mono, monospace" font-size="11" fill="#1F4F43">Derived</text>
+        <rect x="64" y="9" width="190" height="10" rx="5" fill="#F2F4F3"/>
+        <rect x="64" y="9" width="${w1.toFixed(1)}" height="10" rx="5" fill="#1F4F43"/>
+        <text x="262" y="18" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#181C1A">${t1.toFixed(1)}ms</text>
+
+        <text x="4" y="46" font-family="JetBrains Mono, monospace" font-size="11" fill="#344B63">Core</text>
+        <rect x="64" y="37" width="190" height="10" rx="5" fill="#F2F4F3"/>
+        <rect x="64" y="37" width="${w2.toFixed(1)}" height="10" rx="5" fill="#344B63"/>
+        <text x="262" y="46" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#181C1A">${t2.toFixed(1)}ms</text>
+      `;
+      $('latency-sub').textContent = t1 > 0 && t2 > 0 ? `Derived ${(t2 / t1).toFixed(1)}× faster` : '—';
+    }
+
+    function renderDomains() {
+      const counts = {};
+      for (const c of state.chunks) {
+        const d = (c.metadata && (c.metadata.domain || c.metadata.topic)) || 'general';
+        counts[d] = (counts[d] || 0) + 1;
+      }
+      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+      if (!entries.length) { $('domain-wrap').innerHTML = '<div class="mono muted">—</div>'; return; }
+      const palette = ['#1F4F43', '#344B63', '#277682', '#7C6F5B', '#AD6F17', '#63736C'];
+      const tot = entries.reduce((a, [, v]) => a + v, 0);
+      $('domain-wrap').innerHTML = `
+        <div class="domain-bar">${entries.map(([k, v], i) => `<div style="width:${((v / tot) * 100).toFixed(1)}%; background:${palette[i % palette.length]};"></div>`).join('')}</div>
+        <div class="domain-legend">${entries.map(([k, v], i) => `<span><span class="domain-dot" style="background:${palette[i % palette.length]};"></span>${esc(k)} ${v}</span>`).join('')}</div>
+      `;
+    }
+
+    /* ==================== TAB 2: SEARCH ==================== */
+    document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { $('search-input').value = c.dataset.q; runSearch(); }));
+    $('search-run-btn').addEventListener('click', runSearch);
+    $('search-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+
+    $('search-insp-mode').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.searchInspMode = b.dataset.m;
+        $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        loadSelectedHitInspector();
+      });
+    });
+
+    async function runSearch() {
+      const q = $('search-input').value.trim();
+      if (!q) return;
+      const schemaVal = $('search-schema').value;
+      const policy = $('search-policy').value;
+      const topK = Math.max(1, Math.min(50, parseInt($('search-k').value, 10) || 10));
+      $('search-k').value = String(topK);
+      const exact = $('search-exact').checked;
+
+      $('search-hits').innerHTML = '<div class="card empty mono">Searching…</div>';
+      try {
+        if (schemaVal) {
+          const [schema_name, schema_version] = schemaVal.split('@');
+          const resp = await api('/v1/schema/query', {
+            method: 'POST',
+            body: JSON.stringify({ query: q, bucket: state.bucket, schema_name, schema_version, strict: false, top_k: topK }),
+          });
+          const tr = $('search-trace');
+          tr.classList.add('visible');
+          tr.innerHTML = `<span class="trace-step active-core">Schema · ${esc(schema_name)}@${esc(schema_version)}</span><span class="muted">${resp.rows.length} rows · ${resp.latency_ms.toFixed(1)}ms</span>`;
+          $('search-insp-mode').style.display = 'none';
+          $('search-hits').innerHTML = resp.rows.length
+            ? resp.rows.map((r) => `
+              <div class="hit-card is-core">
+                <div class="hit-head"><span class="mono" style="font-weight:600;">${esc(r.key)}</span><span class="badge ${r.valid ? 'derived' : 'fading'}">${r.valid ? 'valid' : 'partial'}</span></div>
+                <pre class="raw-box" style="margin:0; max-height:160px;">${esc(JSON.stringify(r.fields, null, 2))}</pre>
+              </div>
+            `).join('')
+            : '<div class="card empty">No projected rows.</div>';
+          return;
+        }
+
+        const resp = await api('/v1/recall', {
+          method: 'POST',
+          body: JSON.stringify({ query: q, bucket: state.bucket, tier_policy: policy, exact, hydrate_evidence: true, log_replay: true, top_k: topK }),
+        });
+        state.lastSearchResp = resp;
+        state.selectedHitIdx = 0;
+        state.searchInspMode = 'raw';
+        renderSearchTrace(resp, topK);
+        renderSearchHits(resp);
+        if (resp.hits.length) {
+          $('search-insp-mode').style.display = 'inline-flex';
+          $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.m === 'raw'));
+          loadSelectedHitInspector();
+        } else {
+          $('search-insp-mode').style.display = 'none';
+          $('search-inspector-body').innerHTML = '<div class="empty">No results to inspect.</div>';
+        }
+        refreshAll();
+      } catch (err) {
+        $('search-hits').innerHTML = `<div class="card mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    }
+
+    function renderSearchTrace(resp, topK = 10) {
+      const pruned = resp.candidates_pruned || 0;
+      const scanned = resp.candidates_scanned || 0;
+      const pct = pruned + scanned > 0 ? Math.round((pruned / (pruned + scanned)) * 100) : 0;
+      const tr = $('search-trace');
+      tr.classList.add('visible');
+      if (resp.tier_policy === 'blended') {
+        const dCnt = resp.hits.filter((h) => h.tier === 'derived').length;
+        const cCnt = resp.hits.filter((h) => h.tier === 'ingested').length;
+        tr.innerHTML = `
+          <span class="trace-step">Blended · ${resp.hits.length}/${topK}</span>
+          <span class="trace-arrow">→</span>
+          <span class="trace-step ${dCnt ? 'active-derived' : ''}">Derived · ${dCnt}</span>
+          <span class="trace-arrow">+</span>
+          <span class="trace-step ${cCnt ? 'active-core' : ''}">Core · ${cCnt}${pct ? ` (${pct}% pruned)` : ''}</span>
+          <span class="trace-arrow">→</span>
+          <span class="trace-step">${resp.latency_ms.toFixed(1)}ms</span>
+        `;
+        return;
+      }
+      const isDerived = resp.served_tier === 'derived';
+      tr.innerHTML = `
+        <span class="trace-step">Query · ${resp.hits.length}</span>
+        <span class="trace-arrow">→</span>
+        <span class="trace-step ${isDerived ? 'active-derived' : 'active-fading'}">Derived ${isDerived ? `✓ ${resp.latency_ms.toFixed(1)}ms` : 'escalated'}</span>
+        <span class="trace-arrow">→</span>
+        <span class="trace-step ${isDerived ? '' : 'active-core'}">${isDerived ? 'Core skipped' : `Core · ${pct}% pruned`}</span>
+        ${isDerived ? '' : `<span class="trace-arrow">→</span><span class="trace-step active-core">Exact · ${scanned} scored · ${resp.latency_ms.toFixed(1)}ms</span>`}
+      `;
+    }
+
+    function renderSearchHits(resp) {
+      if (!resp.hits.length) { $('search-hits').innerHTML = '<div class="card empty">No matching hits.</div>'; return; }
+      $('search-hits').innerHTML = resp.hits.map((h, idx) => {
+        const isD = h.tier === 'derived';
+        const title = h.title || (h.source_refs[0] ? h.source_refs[0].key : h.id.slice(0, 14));
+        const sr = h.source_refs[0];
+        const pinned = state.pinnedContext.some((p) => p.id === h.id);
+        const entities = (h.entities || []).slice(0, 5);
+        return `
+          <div class="hit-card ${isD ? '' : 'is-core'} ${idx === state.selectedHitIdx ? 'selected' : ''}" data-idx="${idx}">
+            <div class="hit-head">
+              <div style="display:flex; align-items:center; gap:7px; min-width:0; flex-wrap:wrap;">
+                <span class="badge ${isD ? 'derived' : 'core'}">${isD ? 'Derived' : 'Core'}</span>
+                ${isD && h.kind ? `<span class="badge shed">${esc(h.kind)}</span>` : ''}
+                <span class="hit-title">${esc(title)}</span>
+              </div>
+              <span class="mono" style="font-weight:600; color:${isD ? 'var(--derived)' : 'var(--core)'};">${Math.round(h.score * 100)}%</span>
+            </div>
+            <div class="hit-summary">${esc(h.text)}</div>
+            ${entities.length ? `<div class="entity-row" style="margin-bottom:10px;">${entities.map((e) => `<span class="entity-tag search-ent" data-ent="${esc(e)}">${esc(e)}</span>`).join('')}</div>` : ''}
+            <div class="hit-foot">
+              <span class="mono muted">${sr ? `${esc(sr.key)} [${sr.byte_start}..${sr.byte_end}]` : ''}</span>
+              <div style="display:flex; gap:5px;">
+                <button class="pill act-mode" data-idx="${idx}" data-m="raw">Raw</button>
+                <button class="pill act-mode" data-idx="${idx}" data-m="expand">± Context</button>
+                <button class="pill act-mode" data-idx="${idx}" data-m="hop">+1 Hop${h.related_ids && h.related_ids.length ? ` (${h.related_ids.length})` : ''}</button>
+                <button class="pill ${pinned ? 'soft-derived' : ''} act-pin" data-idx="${idx}">${pinned ? 'Pinned ✓' : 'Pin'}</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      $('search-hits').querySelectorAll('.hit-card').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('button') || e.target.closest('.search-ent')) return;
+          state.selectedHitIdx = +card.dataset.idx;
+          renderSearchHits(resp);
+          loadSelectedHitInspector();
+        });
+      });
+      $('search-hits').querySelectorAll('.search-ent').forEach((el) => {
+        el.addEventListener('click', () => { $('search-input').value = el.dataset.ent; runSearch(); });
+      });
+      $('search-hits').querySelectorAll('.act-mode').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.selectedHitIdx = +b.dataset.idx;
+          state.searchInspMode = b.dataset.m;
+          $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.m === state.searchInspMode));
+          renderSearchHits(resp);
+          loadSelectedHitInspector();
+        });
+      });
+      $('search-hits').querySelectorAll('.act-pin').forEach((b) => {
+        b.addEventListener('click', () => {
+          const hit = resp.hits[+b.dataset.idx];
+          const i = state.pinnedContext.findIndex((p) => p.id === hit.id);
+          if (i >= 0) state.pinnedContext.splice(i, 1);
+          else state.pinnedContext.push(hit);
+          renderContextBar();
+          renderSearchHits(resp);
+        });
+      });
+    }
+
+    async function loadSelectedHitInspector() {
+      const resp = state.lastSearchResp;
+      if (!resp || !resp.hits[state.selectedHitIdx]) return;
+      const hit = resp.hits[state.selectedHitIdx];
+      const sr = hit.source_refs && hit.source_refs[0];
+      const body = $('search-inspector-body');
+      body.innerHTML = '<div class="empty mono">Loading…</div>';
+
+      try {
+        if (state.searchInspMode === 'raw') {
+          if (!sr) { body.innerHTML = '<div class="empty">No Core source.</div>'; return; }
+          $('search-inspector-title').textContent = sr.key;
+          const raw = await apiText(`/v1/objects/${encodeURIComponent(sr.bucket)}/${sr.key.split('/').map(encodeURIComponent).join('/')}?version=${encodeURIComponent(sr.version_id)}`);
+          body.innerHTML = `
+            <div class="mono muted" style="margin-bottom:8px;">bytes ${sr.byte_start}..${sr.byte_end} · ${esc(sr.version_id.slice(0, 10))}</div>
+            <div class="raw-box">${highlightBytes(raw, sr.byte_start, sr.byte_end, hit.stale ? 'hl-fading' : 'hl-derived')}</div>
+          `;
+        } else if (state.searchInspMode === 'expand') {
+          if (!sr) { body.innerHTML = '<div class="empty">No Core source.</div>'; return; }
+          $('search-inspector-title').textContent = `± Context · ${sr.key}`;
+          const win = await api('/v1/spans/expand', {
+            method: 'POST',
+            body: JSON.stringify({ bucket: sr.bucket, key: sr.key, version_id: sr.version_id, span_id: sr.span_id, before: 1, after: 1 }),
+          });
+          body.innerHTML = win.spans.map((item) => `
+            <div style="border:1px solid ${item.is_target ? 'var(--derived)' : 'var(--border)'}; background:${item.is_target ? '#F5FAF8' : 'var(--canvas)'}; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
+              <div class="mono muted" style="margin-bottom:4px;">chunk #${item.span.ordinal} ${item.is_target ? '· match' : ''}</div>
+              <div style="font-size:12.5px; white-space:pre-wrap;">${esc(item.text)}</div>
+            </div>
+          `).join('');
+        } else {
+          $('search-inspector-title').textContent = '+1 Hop Graph';
+          const nb = await api(`/v1/neighbors/${encodeURIComponent(state.bucket)}/${encodeURIComponent(hit.id)}?limit=12`);
+          if (!nb.neighbors.length) { body.innerHTML = '<div class="empty">No 1-hop neighbors.</div>'; return; }
+          body.innerHTML = nb.neighbors.map((n) => `
+            <div style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:8px;">
+              <div style="display:flex; justify-content:space-between; gap:6px; margin-bottom:4px;">
+                <span class="badge ${n.node_kind === 'derived_memory' ? 'derived' : 'core'}">${n.node_kind === 'derived_memory' ? 'Derived' : 'Core'}</span>
+                <span class="badge teal">${esc(n.edge_kind)}</span>
+              </div>
+              <div class="mono" style="font-weight:600; margin-bottom:4px;">${esc(n.label)}</div>
+              <div class="muted-2" style="font-size:12.5px;">${esc(n.text.slice(0, 150))}</div>
+            </div>
+          `).join('');
+        }
+      } catch (err) {
+        body.innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    }
+
+    function renderContextBar() {
+      const strip = $('ctx-strip');
+      strip.classList.toggle('visible', state.pinnedContext.length > 0);
+      const tok = state.pinnedContext.reduce((a, h) => a + Math.ceil((h.text || '').length / 4), 0);
+      $('ctx-stats').textContent = `${state.pinnedContext.length} pinned · ${tok} tok`;
+      $('ctx-bar').style.width = `${Math.min(100, (tok / 4096) * 100).toFixed(1)}%`;
+    }
+    $('ctx-clear-btn').addEventListener('click', () => {
+      state.pinnedContext = [];
+      renderContextBar();
+      if (state.lastSearchResp) renderSearchHits(state.lastSearchResp);
+    });
+    $('ctx-copy-btn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(JSON.stringify({ bucket: state.bucket, context: state.pinnedContext }, null, 2));
+        $('ctx-copy-btn').textContent = 'Copied ✓';
+        setTimeout(() => $('ctx-copy-btn').textContent = 'Copy JSON', 1200);
+      } catch {}
+    });
+
+    /* ==================== TAB 3: DERIVED (LIVING GRAPH + FALLING LEAVES) ==================== */
+    $('graph-mode-all').addEventListener('click', () => {
+      state.derivedGraphMode = 'all';
+      $('graph-mode-all').classList.add('active');
+      $('graph-mode-ego').classList.remove('active');
+      renderMemoryGraph();
+    });
+    $('graph-mode-ego').addEventListener('click', () => {
+      state.derivedGraphMode = 'ego';
+      $('graph-mode-ego').classList.add('active');
+      $('graph-mode-all').classList.remove('active');
+      renderMemoryGraph();
+    });
+
+    $('derived-filter-group').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.derivedFilter = b.dataset.f;
+        $('derived-filter-group').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        renderDerivedList();
+      });
+    });
+
+    function renderDerivedEntities() {
+      const freq = new Map();
+      for (const m of state.memories) {
+        if (m.retired) continue;
+        for (const e of (m.entities || [])) freq.set(e, (freq.get(e) || 0) + 1);
+      }
+      const top = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+      const bar = $('derived-entity-bar');
+      if (!top.length) { bar.innerHTML = ''; return; }
+      bar.innerHTML = `<span class="mono muted" style="font-size:11px;">Entities</span>` +
+        `<span class="entity-tag ${!state.derivedEntityFilter ? 'active' : ''}" data-ent="">All</span>` +
+        top.map(([e]) => `<span class="entity-tag ${state.derivedEntityFilter === e ? 'active' : ''}" data-ent="${esc(e)}">${esc(e)}</span>`).join('');
+      bar.querySelectorAll('.entity-tag').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.derivedEntityFilter = el.dataset.ent || null;
+          renderDerivedEntities();
+          renderMemoryGraph();
+          renderDerivedList();
+        });
+      });
+    }
+
+    function renderDerivedList() {
+      const list = state.memories.filter((m) => {
+        const st = memStatus(m);
+        if (state.derivedFilter === 'active' && st !== 'active') return false;
+        if (state.derivedFilter === 'fading' && st !== 'fading') return false;
+        if (state.derivedFilter === 'shed' && st !== 'shed') return false;
+        if (state.derivedEntityFilter && !(m.entities || []).includes(state.derivedEntityFilter)) return false;
+        return true;
+      });
+      if (!list.length) { $('derived-list').innerHTML = '<div class="empty">No matching nodes.</div>'; return; }
+
+      $('derived-list').innerHTML = list.map((m) => {
+        const st = memStatus(m);
+        const vit = Math.round((typeof m.vitality === 'number' ? m.vitality : 1) * 100);
+        const reinf = m.reinforcement_count > 1 ? ` · ×${m.reinforcement_count}` : '';
+        return `
+          <div class="list-row ${m.memory_id === state.selectedMemoryId ? 'active' : ''}" data-mid="${esc(m.memory_id)}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <span style="font-weight:600; font-size:12.5px;">${esc(nodeTitle(m))}</span>
+              <span class="badge ${st === 'active' ? 'derived' : st === 'fading' ? 'fading' : 'shed'}">${st}</span>
+            </div>
+            <div class="muted-2" style="font-size:12px; margin-bottom:6px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${esc(m.text)}</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; font-family:var(--mono); font-size:11px; color:var(--ink-3);">
+              <span>${esc(m.kind || 'fact')} · ${m.hit_count}h${reinf}</span>
+              <span class="bar-track" style="width:48px;"><span class="bar-fill ${st === 'fading' ? 'fading' : ''}" style="width:${vit}%"></span></span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      $('derived-list').querySelectorAll('.list-row').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedMemoryId = el.dataset.mid;
+          renderDerivedList();
+          renderMemoryGraph();
+          loadDerivedDetail(el.dataset.mid);
+        });
+      });
+
+      if (state.selectedMemoryId) loadDerivedDetail(state.selectedMemoryId);
+    }
+
+    function renderMemoryGraph() {
+      const g = state.graph;
+      const svgEl = $('memory-graph-svg');
+      if (!g || !g.nodes.length) {
+        svgEl.innerHTML = '<text x="480" y="182" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" fill="#838E88">Run Distill to build the Derived graph.</text>';
+        return;
+      }
+
+      let nodes = g.nodes;
+      let edges = g.edges;
+      if (state.derivedGraphMode === 'ego' && state.selectedMemoryId) {
+        const keep = new Set([state.selectedMemoryId]);
+        for (const e of g.edges) {
+          if (e.from_id === state.selectedMemoryId) keep.add(e.to_id);
+          if (e.to_id === state.selectedMemoryId) keep.add(e.from_id);
+        }
+        nodes = g.nodes.filter((n) => keep.has(n.id));
+        edges = g.edges.filter((e) => keep.has(e.from_id) && keep.has(e.to_id));
+      }
+
+      const activeDerived = nodes.filter((n) => n.kind === 'derived_memory' && n.status === 'active').slice(0, 12);
+      const leafDerived = nodes.filter((n) => n.kind === 'derived_memory' && (n.status === 'fading' || n.status === 'stale' || n.status === 'retired')).slice(0, 6);
+      const coreSpans = nodes.filter((n) => n.kind === 'span').slice(0, 9);
+
+      const pos = new Map();
+      const canopyW = leafDerived.length ? 690 : 920;
+
+      // Two-tier staggered organic canopy for crisp spacing even with 10-12 atomic statements
+      if (activeDerived.length <= 6) {
+        activeDerived.forEach((n, i) => {
+          const frac = (i + 1) / (activeDerived.length + 1);
+          const x = 24 + frac * canopyW;
+          const arch = Math.sin(frac * Math.PI) * 32;
+          const y = 114 - arch + (i % 2 === 0 ? -6 : 16);
+          pos.set(n.id, { x, y, n, zone: 'canopy' });
+        });
+      } else {
+        const topRow = activeDerived.filter((_, i) => i % 2 === 0);
+        const midRow = activeDerived.filter((_, i) => i % 2 === 1);
+        topRow.forEach((n, i) => {
+          const frac = (i + 1) / (topRow.length + 1);
+          pos.set(n.id, { x: 24 + frac * canopyW, y: 68 + (i % 2 === 0 ? 0 : 12), n, zone: 'canopy' });
+        });
+        midRow.forEach((n, i) => {
+          const frac = (i + 1) / (midRow.length + 1);
+          pos.set(n.id, { x: 24 + frac * canopyW, y: 150 + (i % 2 === 0 ? 0 : 10), n, zone: 'canopy' });
+        });
+      }
+
+      // Falling Leaves drift on right side
+      leafDerived.forEach((n, i) => {
+        const isShed = n.status === 'retired';
+        const x = 762 + (i % 2) * 110;
+        const y = isShed ? 276 + Math.floor(i / 2) * 38 : 106 + Math.floor(i / 2) * 62;
+        pos.set(n.id, { x, y, n, zone: isShed ? 'shed' : 'fading' });
+      });
+
+      // Core chunk anchors below
+      coreSpans.forEach((n, i) => {
+        const step = canopyW / (coreSpans.length + 1);
+        const x = 24 + step * (i + 1);
+        const y = 278 + (i % 2 === 0 ? 0 : 28);
+        pos.set(n.id, { x, y, n, zone: 'core' });
+      });
+
+      const entFilter = state.derivedEntityFilter;
+      const matchesEnt = (n) => !entFilter || (n.entities || []).includes(entFilter);
+
+      let html = `
+        <line x1="20" y1="224" x2="${canopyW + 10}" y2="224" stroke="#E2E6E3" stroke-dasharray="3 4"/>
+        <text x="24" y="24" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="#1F4F43" letter-spacing="0.06em">DERIVED STATEMENTS</text>
+        <text x="24" y="242" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="#344B63" letter-spacing="0.06em">CORE CHUNKS</text>
+      `;
+      if (leafDerived.length) {
+        html += `
+          <line x1="716" y1="20" x2="716" y2="344" stroke="#E2E6E3" stroke-dasharray="3 4"/>
+          <text x="734" y="24" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="#AD6F17" letter-spacing="0.06em">FALLING LEAVES</text>
+        `;
+      }
+
+      const drawnPairs = new Set();
+      for (const e of edges) {
+        const a = pos.get(e.from_id), b = pos.get(e.to_id);
+        if (!a || !b) continue;
+        // Deduplicate reciprocal SUPERSEDES / REFINED_BY edge pair so SVG stays clean
+        if (e.kind === 'REFINED_BY') {
+          const revKey = `sup:${e.to_id}->${e.from_id}`;
+          if (edges.some((x) => x.kind === 'SUPERSEDES' && x.from_id === e.to_id && x.to_id === e.from_id)) {
+            continue;
+          }
+          drawnPairs.add(revKey);
+        }
+        const dim = entFilter && !(matchesEnt(a.n) || matchesEnt(b.n));
+        const isSup = e.kind === 'SUPERSEDES' || e.kind === 'REFINED_BY' || e.kind === 'SUPERSEDED_BY';
+        const color = e.kind === 'DERIVED_FROM' ? '#1F4F43'
+          : e.kind === 'RELATES_TO' ? '#277682'
+          : isSup ? '#AD6F17'
+          : '#98A29C';
+        const op = dim ? '0.08' : e.kind === 'DERIVED_FROM' ? '0.20' : '0.58';
+        const dash = (isSup || e.kind === 'CO_OCCURS_IN_QUERY') ? 'stroke-dasharray="4 3"' : '';
+        const mx = (a.x + b.x) / 2;
+        const my = a.n.kind === b.n.kind ? Math.min(a.y, b.y) - 34 : (a.y + b.y) / 2;
+        const reason = (e.metadata && e.metadata.reason) ? ` (${e.metadata.reason})` : '';
+        html += `<path d="M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}" fill="none" stroke="${color}" stroke-opacity="${op}" stroke-width="${e.kind === 'RELATES_TO' ? '1.7' : '1.4'}" ${dash}><title>${esc(e.kind + reason)}</title></path>`;
+      }
+
+      for (const [id, pt] of pos.entries()) {
+        const n = pt.n;
+        const isSel = id === state.selectedMemoryId;
+        const rawTitle = (n.title || n.label || id).split('/').pop().replace(/\[\d+:\d+\]$/, '');
+        const shortT = rawTitle.length > 18 ? rawTitle.slice(0, 17) + '…' : rawTitle;
+        const dimmed = entFilter && n.kind === 'derived_memory' && !matchesEnt(n);
+        const gOp = dimmed ? 'opacity="0.22"' : '';
+
+        if (pt.zone === 'canopy') {
+          const r = 15 + Math.min(8, (n.hits || 0) * 0.9);
+          const vit = Math.max(0.05, Math.min(1, n.vitality ?? 1));
+          const ringR = r + 3.5;
+          const circ = 2 * Math.PI * ringR;
+          const dashOff = circ * (1 - vit);
+          html += `
+            <g class="graph-node" data-id="${esc(id)}" data-kind="derived" ${gOp} style="cursor:pointer;">
+              <title>${esc(n.title || n.label)} · ${n.hits} hits · vitality ${Math.round(vit * 100)}%</title>
+              ${isSel ? `<circle cx="${pt.x}" cy="${pt.y}" r="${ringR + 4}" fill="none" stroke="#181C1A" stroke-width="1.6" stroke-dasharray="3 2"/>` : ''}
+              <circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="none" stroke="#DCE5E1" stroke-width="2.2"/>
+              <circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="none" stroke="#1F4F43" stroke-width="2.2" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(-90 ${pt.x} ${pt.y})"/>
+              <circle cx="${pt.x}" cy="${pt.y}" r="${r}" fill="#FFFFFF" stroke="#E2E6E3" stroke-width="1"/>
+              <text x="${pt.x}" y="${pt.y + 4}" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" font-weight="600" fill="#1F4F43">${n.hits}</text>
+              <text x="${pt.x}" y="${pt.y + ringR + 15}" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10.5" font-weight="600" fill="#181C1A">${esc(shortT)}</text>
+            </g>
+          `;
+        } else if (pt.zone === 'fading' || pt.zone === 'shed') {
+          const isShed = pt.zone === 'shed';
+          const stroke = isShed ? '#838E88' : '#AD6F17';
+          const fill = isShed ? '#FFFFFF' : '#FBF2E2';
+          html += `
+            <g class="graph-node falling-leaf" data-id="${esc(id)}" data-kind="derived" ${gOp} style="animation-delay:${(pt.x % 4) * 0.6}s;">
+              <title>${esc(n.title || n.label)} · ${isShed ? 'shed leaf' : `fading · vitality ${Math.round((n.vitality || 0) * 100)}%`}</title>
+              <path d="M ${pt.x - 14} ${pt.y - 44} Q ${pt.x + 8} ${pt.y - 28} ${pt.x} ${pt.y - 13}" fill="none" stroke="${stroke}" stroke-opacity="0.34" stroke-dasharray="2 3"/>
+              ${isSel ? `<circle cx="${pt.x}" cy="${pt.y}" r="18" fill="none" stroke="#181C1A" stroke-width="1.5" stroke-dasharray="3 2"/>` : ''}
+              <path d="M ${pt.x} ${pt.y - 13} C ${pt.x + 12} ${pt.y - 6}, ${pt.x + 12} ${pt.y + 8}, ${pt.x} ${pt.y + 13} C ${pt.x - 12} ${pt.y + 8}, ${pt.x - 12} ${pt.y - 6}, ${pt.x} ${pt.y - 13} Z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/>
+              <line x1="${pt.x}" y1="${pt.y - 9}" x2="${pt.x}" y2="${pt.y + 10}" stroke="${stroke}" stroke-opacity="0.45" stroke-width="1"/>
+              <text x="${pt.x}" y="${pt.y + 27}" text-anchor="middle" font-family="JetBrains Mono" font-size="9.5" fill="${stroke}">${esc(shortT)}</text>
+            </g>
+          `;
+        } else {
+          const fill = n.status === 'hot' ? '#FBF2E2' : '#ECF1F6';
+          const stroke = n.status === 'hot' ? '#AD6F17' : '#344B63';
+          html += `
+            <g class="graph-node" data-id="${esc(id)}" data-kind="span">
+              <title>${esc(n.label)} · ${n.hits} hits</title>
+              <rect x="${pt.x - 12}" y="${pt.y - 9}" width="24" height="18" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
+              <text x="${pt.x}" y="${pt.y + 3.5}" text-anchor="middle" font-family="JetBrains Mono" font-size="9" font-weight="600" fill="${stroke}">${n.hits}</text>
+              <text x="${pt.x}" y="${pt.y + 21}" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#525C57">${esc(shortT)}</text>
+            </g>
+          `;
+        }
+      }
+
+      svgEl.innerHTML = html;
+      svgEl.querySelectorAll('.graph-node[data-kind="derived"]').forEach((gEl) => {
+        gEl.addEventListener('click', () => {
+          state.selectedMemoryId = gEl.dataset.id;
+          renderDerivedList();
+          renderMemoryGraph();
+          loadDerivedDetail(gEl.dataset.id);
+        });
+      });
+    }
+
+    async function loadDerivedDetail(memoryId) {
+      $('derived-detail').innerHTML = '<div class="empty mono">Loading…</div>';
+      try {
+        const data = await api(`/v1/lineage/${encodeURIComponent(memoryId)}?bucket=${encodeURIComponent(state.bucket)}`);
+        const m = data.memory;
+        const st = m ? memStatus(m) : 'active';
+        const vit = m ? Math.round((typeof m.vitality === 'number' ? m.vitality : 1) * 100) : 100;
+
+        let rawHtml = '<div class="empty">No Core chunk reference.</div>';
+        if (data.source_refs && data.source_refs[0]) {
+          const sr = data.source_refs[0];
+          try {
+            const raw = await apiText(`/v1/objects/${encodeURIComponent(sr.bucket)}/${sr.key.split('/').map(encodeURIComponent).join('/')}?version=${encodeURIComponent(sr.version_id)}`);
+            rawHtml = `<div class="raw-box" style="max-height:175px;">${highlightBytes(raw, sr.byte_start, sr.byte_end, st === 'active' ? 'hl-derived' : 'hl-fading')}</div>`;
+          } catch {}
+        }
+
+        const rawLinks = [...(data.supersedes || []), ...(data.relates_to || []), ...(data.refined_by || [])];
+        const seenLinkTargets = new Set();
+        const links = rawLinks.filter((e) => {
+          const t = e.from_id === memoryId ? e.to_id : e.from_id;
+          const k = `${e.kind}:${t}`;
+          if (seenLinkTargets.has(k)) return false;
+          seenLinkTargets.add(k);
+          return true;
+        });
+        const entities = (m && m.entities) ? m.entities : [];
+        const reinf = m && m.reinforcement_count > 1 ? `<span class="badge derived">×${m.reinforcement_count} reinforced</span>` : '';
+
+        $('derived-detail').innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+            <div>
+              <div style="font-size:15.5px; font-weight:700; letter-spacing:-0.02em; margin-bottom:5px;">${m ? esc(nodeTitle(m)) : esc(memoryId)}</div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span class="badge ${st === 'active' ? 'derived' : st === 'fading' ? 'fading' : 'shed'}">${st}</span>
+                ${m && m.kind ? `<span class="badge core">${esc(m.kind)}</span>` : ''}
+                ${reinf}
+                ${m ? `<span class="mono muted">${m.hit_count} hits · vitality ${vit}%</span>` : ''}
+              </div>
+            </div>
+            ${m && !m.retired
+              ? `<button class="pill danger" id="shed-mem-btn">Shed</button>`
+              : `<button class="pill soft-derived" id="restore-mem-btn">Restore</button>`}
+          </div>
+
+          <div style="padding:14px 16px; border-left:3px solid ${st === 'active' ? 'var(--derived)' : 'var(--fading)'}; background:var(--canvas); border-radius:0 8px 8px 0; font-size:14px; line-height:1.6; color:var(--ink); margin-bottom:14px;">
+            ${m ? esc(m.text) : '—'}
+          </div>
+
+          ${entities.length ? `<div class="kicker">Entities</div><div class="entity-row" style="margin-bottom:14px;">${entities.map((e) => `<span class="entity-tag det-ent" data-ent="${esc(e)}">${esc(e)}</span>`).join('')}</div>` : ''}
+
+          <div class="kicker">Core Proof (${data.source_refs.length} chunk${data.source_refs.length === 1 ? '' : 's'})</div>
+          ${rawHtml}
+
+          ${links.length ? `
+            <div class="kicker" style="margin-top:14px;">Linked Statements (${links.length})</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              ${links.map((e) => {
+                const target = e.from_id === memoryId ? e.to_id : e.from_id;
+                const targetMem = state.memories.find((x) => x.memory_id === target);
+                const lbl = targetMem ? nodeTitle(targetMem) : target.slice(0, 12);
+                const bCls = (e.kind === 'SUPERSEDES' || e.kind === 'REFINED_BY') ? 'fading' : 'teal';
+                return `<button class="pill link-jump" data-mid="${esc(target)}"><span class="badge ${bCls}">${esc(e.kind)}</span><span>${esc(lbl)}</span></button>`;
+              }).join('')}
+            </div>
+          ` : ''}
+        `;
+
+        const shedBtn = $('shed-mem-btn');
+        if (shedBtn) shedBtn.addEventListener('click', async () => {
+          await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}/retire`, { method: 'POST', body: '{}' });
+          await refreshAll();
+          loadDerivedDetail(memoryId);
+        });
+        const restoreBtn = $('restore-mem-btn');
+        if (restoreBtn) restoreBtn.addEventListener('click', async () => {
+          await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}/restore`, { method: 'POST', body: '{}' });
+          await refreshAll();
+          loadDerivedDetail(memoryId);
+        });
+        $('derived-detail').querySelectorAll('.det-ent').forEach((el) => {
+          el.addEventListener('click', () => {
+            state.derivedEntityFilter = el.dataset.ent;
+            renderDerivedEntities();
+            renderMemoryGraph();
+            renderDerivedList();
+          });
+        });
+        $('derived-detail').querySelectorAll('.link-jump').forEach((b) => {
+          b.addEventListener('click', () => {
+            state.selectedMemoryId = b.dataset.mid;
+            renderDerivedList();
+            renderMemoryGraph();
+            loadDerivedDetail(b.dataset.mid);
+          });
+        });
+      } catch (err) {
+        $('derived-detail').innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    }
+
+    /* ==================== TAB 3: CORE (CHUNK-FIRST) ==================== */
+    $('open-ingest-btn').addEventListener('click', () => openIngestModal());
+
+    $('ing-file').addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      if (!$('ing-key').value.trim()) $('ing-key').value = f.name;
+      $('ing-text').value = await f.text();
+    });
+
+    $('ing-submit-btn').addEventListener('click', async () => {
+      const key = $('ing-key').value.trim();
+      const text = $('ing-text').value;
+      if (!key || !text) { $('ing-status').textContent = 'Key & content required'; return; }
+      const metadata = {};
+      $('ing-meta').value.split(',').forEach((pair) => {
+        const [k, v] = pair.split('=').map((s) => (s || '').trim());
+        if (k && v) metadata[k] = v;
+      });
+      $('ing-status').textContent = 'Saving…';
+      try {
+        const ver = await api('/v1/objects', {
+          method: 'POST',
+          body: JSON.stringify({ bucket: state.bucket, key, data_utf8: text, metadata, index_now: $('ing-index-now').checked }),
+        });
+        $('ing-status').textContent = `Saved · ${ver.span_count} chunks`;
+        $('ing-key').value = '';
+        $('ing-meta').value = '';
+        $('ing-text').value = '';
+        await refreshAll();
+        setTimeout(() => $('modal-ingest').classList.remove('open'), 450);
+      } catch (err) {
+        $('ing-status').textContent = err.message;
+      }
+    });
+
+    $('core-filter-group').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.coreFilter = b.dataset.f;
+        $('core-filter-group').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        renderChunkList();
+      });
+    });
+    $('core-search-input').addEventListener('input', (e) => {
+      state.coreSearch = e.target.value.trim().toLowerCase();
+      renderChunkList();
+    });
+
+    function renderCasPackBar() {
+      const st = state.stats;
+      if (!st) return;
+      const packB = st.pack_bytes_on_disk || 0;
+      const catB = st.catalog_bytes_on_disk || 0;
+      const tot = Math.max(packB + catB, 1);
+      const packW = Math.min(280, Math.max(115, (packB / tot) * 440));
+      const catW = Math.max(115, 448 - packW);
+      $('cas-pack-svg').innerHTML = `
+        <rect x="2" y="10" width="${packW.toFixed(1)}" height="24" rx="6" fill="#344B63"/>
+        <text x="${(2 + packW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="#FFFFFF">CAS ${fmtBytes(packB)}</text>
+        <rect x="${(8 + packW).toFixed(1)}" y="10" width="${catW.toFixed(1)}" height="24" rx="6" fill="#ECF1F6" stroke="#344B63" stroke-opacity="0.3"/>
+        <text x="${(8 + packW + catW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="#344B63">redb ${fmtBytes(catB)}</text>
+      `;
+      $('cas-pack-meta').textContent = `${state.chunks.length} chunks · ${st.unique_chunk_count} blake3`;
+    }
+
+    function renderChunkList() {
+      const q = state.coreSearch;
+      const filtered = state.chunks.filter((c) => {
+        if (state.coreFilter === 'hot' && c.hit_count < 2) return false;
+        if (state.coreFilter === 'distilled' && !c.is_distilled) return false;
+        if (state.coreFilter === 'cold' && c.hit_count > 0) return false;
+        if (q) {
+          const hay = `${c.key} ${c.span_id} ${c.content_hash} ${c.preview} ${Object.values(c.metadata || {}).join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      if (!filtered.length) {
+        $('core-chunk-list').innerHTML = '<div class="card empty">No matching chunks.</div>';
+        return;
+      }
+
+      if (!filtered.some((c) => c.span_id === state.selectedChunkId)) {
+        state.selectedChunkId = filtered[0].span_id;
+      }
+
+      $('core-chunk-list').innerHTML = filtered.slice(0, 80).map((c) => {
+        const cls = c.is_distilled ? 'is-distilled' : c.hit_count >= 2 ? 'is-hot' : '';
+        const domain = (c.metadata && c.metadata.domain) || '';
+        return `
+          <div class="chunk-card ${cls} ${c.span_id === state.selectedChunkId ? 'active' : ''}" data-sid="${esc(c.span_id)}">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <span class="mono" style="font-weight:600; font-size:11.5px;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></span>
+              <div style="display:flex; gap:4px; align-items:center;">
+                ${c.is_distilled ? '<span class="badge derived">distilled</span>' : ''}
+                ${c.hit_count > 0 ? `<span class="badge ${c.hit_count >= 2 ? 'fading' : 'core'}">${c.hit_count}h</span>` : ''}
+              </div>
+            </div>
+            <div class="chunk-preview">${esc(c.preview)}</div>
+            <div class="mono muted" style="display:flex; justify-content:space-between; font-size:11px;">
+              <span>#${esc(c.content_hash.slice(0, 8))} · ${fmtBytes(c.byte_len)}</span>
+              <span>${domain ? esc(domain) : `[${c.byte_start}..${c.byte_end}]`}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      $('core-chunk-list').querySelectorAll('.chunk-card').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedChunkId = el.dataset.sid;
+          renderChunkList();
+          loadChunkDetail(el.dataset.sid);
+        });
+      });
+
+      if (state.selectedChunkId) loadChunkDetail(state.selectedChunkId);
+    }
+
+    async function loadChunkDetail(spanId) {
+      const c = state.chunks.find((x) => x.span_id === spanId);
+      if (!c) return;
+      const panel = $('core-chunk-detail');
+      panel.innerHTML = '<div class="empty mono">Loading chunk…</div>';
+      const keyPath = c.key.split('/').map(encodeURIComponent).join('/');
+      try {
+        const raw = await apiText(`/v1/objects/${encodeURIComponent(c.bucket)}/${keyPath}?version=${encodeURIComponent(c.version_id)}`);
+        const metaTags = Object.entries(c.metadata || {}).map(([k, v]) => `<span class="entity-tag">${esc(k)}=${esc(v)}</span>`).join('');
+        panel.innerHTML = `
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px;">
+            <div>
+              <div class="mono" style="font-weight:600; font-size:13.5px; margin-bottom:4px;">${esc(c.key)} · chunk #${c.ordinal}</div>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span class="badge core">#${esc(c.content_hash.slice(0, 10))}</span>
+                <span class="mono muted">bytes ${c.byte_start}..${c.byte_end} (${fmtBytes(c.byte_len)}) · ${c.hit_count} hits</span>
+                ${c.is_distilled ? '<span class="badge derived">distilled</span>' : ''}
+              </div>
+            </div>
+            <button class="pill" id="chunk-expand-btn">± Context</button>
+          </div>
+          ${metaTags ? `<div class="entity-row" style="margin-bottom:12px;">${metaTags}</div>` : ''}
+          <div id="chunk-body-wrap">
+            <div class="raw-box">${highlightBytes(raw, c.byte_start, c.byte_end, c.hit_count >= 2 && !c.is_distilled ? 'hl-fading' : 'hl-derived')}</div>
+          </div>
+        `;
+
+        $('chunk-expand-btn').addEventListener('click', async () => {
+          $('chunk-body-wrap').innerHTML = '<div class="empty mono">Expanding…</div>';
+          const win = await api('/v1/spans/expand', {
+            method: 'POST',
+            body: JSON.stringify({ bucket: c.bucket, key: c.key, version_id: c.version_id, span_id: c.span_id, before: 1, after: 1 }),
+          });
+          $('chunk-body-wrap').innerHTML = win.spans.map((item) => `
+            <div style="border:1px solid ${item.is_target ? 'var(--core)' : 'var(--border)'}; background:${item.is_target ? '#F4F7FA' : 'var(--canvas)'}; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
+              <div class="mono muted" style="margin-bottom:4px;">chunk #${item.span.ordinal} ${item.is_target ? '· selected' : ''}</div>
+              <div style="font-size:12.5px; white-space:pre-wrap;">${esc(item.text)}</div>
+            </div>
+          `).join('');
+        });
+      } catch (err) {
+        panel.innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    }
+
+    /* ==================== TAB 4: DISTILL (4 SUB-TABS & MULTI-SCHEDULE) ==================== */
+    function switchDistillSubtab(sub) {
+      state.distillSubtab = sub;
+      $('distill-subtabs').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.sub === sub));
+      ['history', 'schedules', 'hot', 'fading'].forEach((k) => {
+        $(`distill-pane-${k}`).classList.toggle('active', k === sub);
+      });
+    }
+    $('distill-subtabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => switchDistillSubtab(b.dataset.sub)));
+
+    $('open-schedule-modal-btn').addEventListener('click', () => {
+      $('sch-name').value = '';
+      $('sch-modal-status').textContent = '';
+      $('modal-schedule').classList.add('open');
+      setTimeout(() => $('sch-name').focus(), 40);
+    });
+
+    $('sch-create-btn').addEventListener('click', async () => {
+      $('sch-modal-status').textContent = 'Creating…';
+      try {
+        await api('/v1/distill/schedules', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: $('sch-name').value.trim() || `${$('sch-cadence').value} Distill`,
+            enabled: $('sch-enabled').checked,
+            cadence: $('sch-cadence').value,
+            run_at_hour_utc: +$('sch-hour').value || 0,
+            run_at_minute: +$('sch-min').value || 0,
+            bucket: state.bucket,
+            min_core_hits: +$('sch-hits').value || 2,
+            shed_after_misses: +$('sch-misses').value || 3,
+            min_vitality: +$('sch-vitality').value || 0.25,
+            max_candidates: 100,
+          }),
+        });
+        $('modal-schedule').classList.remove('open');
+        $('ds-status').textContent = 'Schedule created ✓';
+        await refreshAll();
+      } catch (err) {
+        $('sch-modal-status').textContent = err.message;
+      }
+    });
+
+    function renderDistillTab() {
+      const ext = state.extractor;
+      if (ext) {
+        $('distill-env-badge').textContent = `${ext.name} · ${ext.source || '.env'}`;
+      }
+
+      const scheds = state.schedules || [];
+      $('tab-sched-count').textContent = scheds.length;
+
+      // Schedules table with Play / Pause-Resume / Delete actions
+      $('schedules-table').innerHTML = scheds.length
+        ? `<table>
+            <thead><tr><th>Name</th><th>Cadence</th><th>Rules</th><th>Status</th><th>Next Run</th><th style="text-align:right;">Actions</th></tr></thead>
+            <tbody>
+              ${scheds.map((s) => {
+                const hh = String(s.run_at_hour_utc ?? 2).padStart(2, '0');
+                const mm = String(s.run_at_minute ?? 0).padStart(2, '0');
+                const cadenceText = (s.cadence === 'nightly' || s.cadence === 'weekly') ? `${s.cadence} · ${hh}:${mm} UTC` : s.cadence;
+                const nextText = s.enabled && s.cadence !== 'manual' ? fmtRelTime(s.next_run_ms) : '—';
+                return `
+                  <tr>
+                    <td style="font-weight:600;">${esc(s.name || 'Distill')}</td>
+                    <td class="mono muted-2">${esc(cadenceText)}</td>
+                    <td class="mono muted">≥${s.min_core_hits}h · shed ≥${s.shed_after_misses}m · vit ${s.min_vitality}</td>
+                    <td><span class="badge ${s.enabled ? 'derived' : 'shed'}">${s.enabled ? 'active' : 'paused'}</span></td>
+                    <td class="mono muted-2">${esc(nextText)}</td>
+                    <td>
+                      <div style="display:flex; justify-content:flex-end; gap:5px;">
+                        <button class="pill soft-derived sch-play" data-id="${esc(s.schedule_id)}" title="Run now">Play</button>
+                        <button class="pill sch-toggle" data-id="${esc(s.schedule_id)}" title="${s.enabled ? 'Pause' : 'Resume'}">${s.enabled ? 'Pause' : 'Resume'}</button>
+                        <button class="pill danger sch-del" data-id="${esc(s.schedule_id)}" title="Delete">Delete</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>`
+        : '<div class="empty">No schedules configured. Click + New Schedule to create one.</div>';
+
+      $('schedules-table').querySelectorAll('.sch-play').forEach((b) => {
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          b.textContent = 'Running…';
+          try {
+            const rec = await api(`/v1/distill/schedules/${encodeURIComponent(b.dataset.id)}/run`, { method: 'POST', body: '{}' });
+            $('ds-status').textContent = `Ran · +${rec.promoted_count} promoted · -${rec.shed_count} shed`;
+            await refreshAll();
+          } catch (err) {
+            $('ds-status').textContent = err.message;
+          } finally {
+            b.disabled = false;
+            b.textContent = 'Play';
+          }
+        });
+      });
+
+      $('schedules-table').querySelectorAll('.sch-toggle').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const s = state.schedules.find((x) => x.schedule_id === b.dataset.id);
+          if (!s) return;
+          await api(`/v1/distill/schedules/${encodeURIComponent(s.schedule_id)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ ...s, enabled: !s.enabled }),
+          });
+          $('ds-status').textContent = !s.enabled ? 'Resumed ✓' : 'Paused ✓';
+          await refreshAll();
+        });
+      });
+
+      $('schedules-table').querySelectorAll('.sch-del').forEach((b) => {
+        b.addEventListener('click', async () => {
+          await api(`/v1/distill/schedules/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
+          $('ds-status').textContent = 'Deleted ✓';
+          await refreshAll();
+        });
+      });
+
+      // Hot Core tab
+      const minHits = state.schedule ? state.schedule.min_core_hits : 2;
+      const hot = state.chunks.filter((c) => c.hit_count >= minHits && !c.is_distilled);
+      $('q-hot-count').textContent = hot.length;
+      $('distill-hot-core').innerHTML = hot.length
+        ? `<table>
+            <thead><tr><th>Chunk</th><th>Preview</th><th>Size</th><th>Hits</th><th></th></tr></thead>
+            <tbody>
+              ${hot.map((c) => `
+                <tr>
+                  <td class="mono" style="font-weight:600;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></td>
+                  <td class="muted-2">${esc(c.preview.slice(0, 95))}${c.preview.length > 95 ? '…' : ''}</td>
+                  <td class="mono muted">${fmtBytes(c.byte_len)}</td>
+                  <td><span class="badge fading">${c.hit_count}h</span></td>
+                  <td style="text-align:right;"><button class="pill hot-inspect" data-sid="${esc(c.span_id)}">Inspect</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`
+        : '<div class="empty">All hot Core chunks have been distilled.</div>';
+
+      $('distill-hot-core').querySelectorAll('.hot-inspect').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.selectedChunkId = b.dataset.sid;
+          switchTab('core');
+          loadChunkDetail(b.dataset.sid);
+        });
+      });
+
+      // Fading Leaves tab
+      const fading = state.memories.filter((m) => memStatus(m) === 'fading');
+      $('q-fading-count').textContent = fading.length;
+      $('distill-fading-leaves').innerHTML = fading.length
+        ? `<table>
+            <thead><tr><th>Derived Node</th><th>Status</th><th>Hits</th><th>Vitality</th><th style="text-align:right;">Actions</th></tr></thead>
+            <tbody>
+              ${fading.map((m) => {
+                const vit = Math.round((typeof m.vitality === 'number' ? m.vitality : 0) * 100);
+                return `
+                  <tr>
+                    <td style="font-weight:600;">${esc(nodeTitle(m))}</td>
+                    <td><span class="badge fading">${m.stale ? 'stale' : 'fading'}</span></td>
+                    <td class="mono muted-2">${m.hit_count}</td>
+                    <td class="mono muted-2">${vit}%</td>
+                    <td>
+                      <div style="display:flex; justify-content:flex-end; gap:5px;">
+                        <button class="pill fade-inspect" data-mid="${esc(m.memory_id)}">Inspect</button>
+                        <button class="pill danger fade-shed" data-mid="${esc(m.memory_id)}">Shed</button>
+                      </div>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>`
+        : '<div class="empty">No fading leaves queued to shed.</div>';
+
+      $('distill-fading-leaves').querySelectorAll('.fade-inspect').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.selectedMemoryId = b.dataset.mid;
+          switchTab('derived');
+          loadDerivedDetail(b.dataset.mid);
+        });
+      });
+      $('distill-fading-leaves').querySelectorAll('.fade-shed').forEach((b) => {
+        b.addEventListener('click', async () => {
+          await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(b.dataset.mid)}/retire`, { method: 'POST', body: '{}' });
+          await refreshAll();
+        });
+      });
+
+      // Run History table
+      const runs = state.distillRuns || [];
+      $('distill-runs-table').innerHTML = runs.length
+        ? `<table>
+            <thead><tr><th>Time</th><th>Trigger</th><th>Extractor</th><th>Core</th><th>Promoted</th><th>Shed</th><th>Links</th><th>Duration</th><th></th></tr></thead>
+            <tbody>
+              ${runs.map((r) => `
+                <tr>
+                  <td class="mono muted-2">${fmtTime(r.started_at_ms)}</td>
+                  <td><span class="badge ${r.trigger === 'scheduled' ? 'derived' : 'core'}">${esc(r.trigger)}</span></td>
+                  <td class="mono">${esc(r.extractor)}</td>
+                  <td class="mono">${r.core_evaluated}</td>
+                  <td class="mono" style="color:var(--derived); font-weight:600;">+${r.promoted_count}</td>
+                  <td class="mono" style="color:var(--fading);">-${r.shed_count}</td>
+                  <td class="mono">+${r.edges_linked}</td>
+                  <td class="mono muted">${r.duration_ms}ms</td>
+                  <td><button class="pill run-diff-row" data-base="${r.parent_epoch}" data-target="${r.epoch}">Diff</button></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>`
+        : '<div class="empty">No runs yet.</div>';
+
+      $('distill-runs-table').querySelectorAll('.run-diff-row').forEach((b) => {
+        b.addEventListener('click', () => openDiffModal(+b.dataset.base, +b.dataset.target));
+      });
+    }
+
+    async function triggerDistillNow(btnEl) {
+      const orig = btnEl.textContent;
+      btnEl.disabled = true;
+      btnEl.textContent = 'Distilling…';
+      try {
+        const rec = await api('/v1/distill/run', {
+          method: 'POST',
+          body: JSON.stringify({ bucket: state.bucket, retire_unused: true }),
+        });
+        $('ds-run-status').textContent = `+${rec.promoted_count} promoted · -${rec.shed_count} shed · ${rec.duration_ms}ms`;
+        await refreshAll();
+      } catch (err) {
+        $('ds-run-status').textContent = err.message;
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = orig;
+      }
+    }
+
+    $('ds-run-btn').addEventListener('click', () => triggerDistillNow($('ds-run-btn')));
+    $('ov-distill-btn').addEventListener('click', () => triggerDistillNow($('ov-distill-btn')));
+    $('derived-distill-btn').addEventListener('click', () => triggerDistillNow($('derived-distill-btn')));
+
+    /* ==================== MODALS ==================== */
+    document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => $(b.dataset.close).classList.remove('open')));
+
+    function openDiffModal(baseEp, targetEp) {
+      const eps = state.epochs.length ? state.epochs.map((e) => e.epoch) : [1];
+      const opts = eps.map((e) => `<option value="${e}">Snapshot #${e}</option>`).join('');
+      $('diff-base').innerHTML = opts;
+      $('diff-target').innerHTML = opts;
+      $('diff-base').value = baseEp || eps[0];
+      $('diff-target').value = targetEp || eps[eps.length - 1];
+      $('modal-diff').classList.add('open');
+      if (baseEp && targetEp) runDiff();
+    }
+    $('open-diff-btn').addEventListener('click', () => openDiffModal());
+    $('run-diff-btn').addEventListener('click', runDiff);
+
+    async function runDiff() {
+      $('diff-output').innerHTML = '<div class="empty mono">Comparing…</div>';
+      try {
+        const d = await api('/v1/replay/diff', {
+          method: 'POST',
+          body: JSON.stringify({ baseline_epoch: +$('diff-base').value, target_epoch: +$('diff-target').value, bucket: state.bucket }),
+        });
+        $('diff-output').innerHTML = `
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px;">
+            <div class="stat-block"><div class="mono muted">Derived Hit Rate</div><div class="stat-big" style="font-size:18px;">${(d.baseline_tier1_hit_rate * 100).toFixed(0)}% → ${(d.target_tier1_hit_rate * 100).toFixed(0)}%</div></div>
+            <div class="stat-block"><div class="mono muted">Core Escalation</div><div class="stat-big" style="font-size:18px;">${(d.baseline_escalation_rate * 100).toFixed(0)}% → ${(d.target_escalation_rate * 100).toFixed(0)}%</div></div>
+            <div class="stat-block"><div class="mono muted">Citations</div><div class="stat-big" style="font-size:18px;">${d.all_citations_preserved ? '100% intact' : 'Updated'}</div></div>
+          </div>
+          ${(d.query_diffs || []).map((q) => `
+            <div style="border:1px solid var(--border-soft); border-radius:8px; padding:10px 12px; margin-bottom:6px; display:flex; justify-content:space-between; gap:10px; align-items:center;">
+              <span style="font-size:12.5px;">${esc(q.query)}</span>
+              <span class="mono muted">${q.baseline_tier === 'derived' ? 'Derived' : 'Core'} → <strong>${q.target_tier === 'derived' ? 'Derived' : 'Core'}</strong></span>
+            </div>
+          `).join('')}
+        `;
+      } catch (err) {
+        $('diff-output').innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    }
+
+    $('open-embedder-btn').addEventListener('click', () => {
+      if (state.embedder) $('emb-dim').value = state.embedder.dim || 256;
+      $('emb-status').textContent = '';
+      $('modal-embedder').classList.add('open');
+    });
+    $('emb-tab-local').addEventListener('click', () => {
+      state.embMode = 'local';
+      $('emb-tab-local').classList.add('active');
+      $('emb-tab-http').classList.remove('active');
+      $('emb-local-fields').style.display = 'block';
+      $('emb-http-fields').style.display = 'none';
+    });
+    $('emb-tab-http').addEventListener('click', () => {
+      state.embMode = 'openai_compatible';
+      $('emb-tab-http').classList.add('active');
+      $('emb-tab-local').classList.remove('active');
+      $('emb-local-fields').style.display = 'none';
+      $('emb-http-fields').style.display = 'block';
+    });
+    $('emb-apply-btn').addEventListener('click', async () => {
+      $('emb-status').textContent = 'Applying…';
+      try {
+        const config = state.embMode === 'local'
+          ? { kind: 'local', dim: +$('emb-dim').value || 256 }
+          : { kind: 'openai_compatible', base_url: $('emb-url').value.trim(), model: $('emb-model').value.trim(), api_key: $('emb-key').value.trim() || null };
+        const info = await api('/v1/embedder', { method: 'POST', body: JSON.stringify({ config, reembed: $('emb-reembed').checked }) });
+        $('emb-status').textContent = `Active: ${info.name} (${info.dim}d)`;
+        await refreshAll();
+      } catch (err) {
+        $('emb-status').textContent = err.message;
+      }
+    });
+
+    $('open-verify-btn').addEventListener('click', async () => {
+      $('modal-verify').classList.add('open');
+      $('verify-output').innerHTML = '<div class="empty mono">Verifying blake3…</div>';
+      try {
+        const r = await api('/v1/verify', { method: 'POST', body: '{}' });
+        $('verify-output').innerHTML = `
+          <div style="margin-bottom:12px;"><span class="badge ${r.ok ? 'derived' : 'fading'}">${r.ok ? 'Verified · 0 errors' : 'Errors found'}</span></div>
+          <div class="mono muted-2" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>Segments: ${r.segments_checked}</div>
+            <div>Chunks: ${r.chunks_verified}</div>
+            <div>Manifests: ${r.manifests_verified}</div>
+            <div>Bytes: ${fmtBytes(r.bytes_verified)}</div>
+          </div>
+        `;
+      } catch (err) {
+        $('verify-output').innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    });
+
+    $('open-token-btn').addEventListener('click', () => {
+      $('token-input').value = state.token;
+      $('modal-token').classList.add('open');
+    });
+    $('token-save-btn').addEventListener('click', () => {
+      state.token = $('token-input').value.trim();
+      localStorage.setItem('ruminex_token', state.token);
+      $('modal-token').classList.remove('open');
+      refreshAll();
+    });
+
+    refreshAll();
+  </script>
+</body>
+</html>

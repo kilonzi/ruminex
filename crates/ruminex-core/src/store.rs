@@ -1,0 +1,3737 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+
+use chrono::Utc;
+use parking_lot::{Mutex, RwLock};
+use uuid::Uuid;
+
+use crate::cas::{
+    chunk_bytes, CasPackStore, ChunkLocation, RecoverySummary, DEFAULT_MAX_SEGMENT_BYTES,
+};
+use crate::catalog::{decode_hex_hash, hex_encode, Catalog};
+use crate::chunker::{extract_spans, ExtractOutcome};
+use crate::embedder::{
+    cosine_similarity, l2_normalize, tokenize, Embedder, EmbedderInfo, LocalDeterministicEmbedder,
+    DEFAULT_EMBEDDING_DIM,
+};
+use crate::error::{Result, RuminexError};
+use crate::lexical::BucketLexicalIndex;
+use crate::ruminate::{
+    build_knowledge_extractor, build_routing_clusters, canonical_statement_hash, group_hot_spans,
+    intersect_metadata, ExtractiveSynthesizer, LocalKnowledgeExtractor, Synthesizer,
+};
+use crate::schema::{compute_schema_hash, project_span_text, validate_schema_fields};
+use crate::types::{
+    compute_vitality, validate_bucket, validate_key, BucketGraph, BucketTelemetry,
+    CachedProjection, ChunkRef, ConsolidationCandidate, CoreChunkItem, CreateDerivedMemoryRequest,
+    DistillRunRecord, DistillSchedule, EdgeKind, EpochRecord, EpochSnapshot, ExpandedSpanItem,
+    ExpandedSpanWindow, ExtractorConfig, ExtractorInfo, GraphEdge, GraphNode, IndexStatus,
+    IndexStatusInfo, LineageView, MemoryTier, Metadata, NeighborItem, NeighborsView,
+    ObjectManifest, ObjectSummary, ObjectVersion, ObjectVersionRecord, ProjectedRow, QueryTrace,
+    RankDelta, RecallHit, RecallOptions, RecallResponse, ReplayDiffReport, ReplayQueryDiff,
+    ReplayQueryResult, ReplayRunReport, ReplaySuiteEntry, RoutingCluster, RuminationMode,
+    RuminationOptions, RuminationRun, SchemaDefinition, SchemaQueryOptions, SchemaQueryResult,
+    SchemaRegistration, SourceRef, SpanRecord, StoreStats, Tier1Memory, TierPolicy, VerifyReport,
+};
+use crate::vectors::BucketVectorStore;
+
+pub struct MemoryStore {
+    root: PathBuf,
+    catalog: Catalog,
+    cas: RwLock<CasPackStore>,
+    lexical: RwLock<HashMap<String, BucketLexicalIndex>>,
+    vectors: RwLock<HashMap<String, BucketVectorStore>>,
+    embedder: RwLock<Arc<dyn Embedder>>,
+    #[allow(dead_code)]
+    synthesizer: Arc<dyn Synthesizer>,
+    write_lock: Mutex<()>,
+    recovery: RecoverySummary,
+}
+
+impl MemoryStore {
+    /// Initializes a brand-new `ruminex` store at `path`. Fails if already initialized.
+    pub fn init(path: impl AsRef<Path>) -> Result<Self> {
+        Self::init_with_providers(
+            path,
+            Arc::new(LocalDeterministicEmbedder::default()),
+            Arc::new(ExtractiveSynthesizer),
+        )
+    }
+
+    pub fn init_with_embedder(
+        path: impl AsRef<Path>,
+        embedder: Arc<dyn Embedder>,
+    ) -> Result<Self> {
+        Self::init_with_providers(path, embedder, Arc::new(ExtractiveSynthesizer))
+    }
+
+    pub fn init_with_providers(
+        path: impl AsRef<Path>,
+        embedder: Arc<dyn Embedder>,
+        synthesizer: Arc<dyn Synthesizer>,
+    ) -> Result<Self> {
+        let root = path.as_ref().to_path_buf();
+        fs::create_dir_all(&root)?;
+        let dim = embedder.dim();
+        let catalog = Catalog::create(&root, embedder.name(), dim)?;
+        let (cas, recovery) = CasPackStore::open(&root, DEFAULT_MAX_SEGMENT_BYTES, |seg_id| {
+            catalog.committed_segment_high_water(seg_id)
+        })?;
+        Ok(Self {
+            root,
+            catalog,
+            cas: RwLock::new(cas),
+            lexical: RwLock::new(HashMap::new()),
+            vectors: RwLock::new(HashMap::new()),
+            embedder: RwLock::new(embedder),
+            synthesizer,
+            write_lock: Mutex::new(()),
+            recovery,
+        })
+    }
+
+    /// Opens an existing store at `path`, matching its stored embedding dimension with the built-in embedder.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let root = path.as_ref();
+        let catalog = Catalog::open(root)?;
+        let meta = catalog.meta()?;
+        let default_emb: Arc<dyn Embedder> =
+            Arc::new(LocalDeterministicEmbedder::new(meta.embedding_dim));
+        drop(catalog);
+        Self::open_with_providers(root, default_emb, Arc::new(ExtractiveSynthesizer))
+    }
+
+    /// Opens an existing store or initializes one if `catalog.redb` does not yet exist.
+    pub fn open_or_create(path: impl AsRef<Path>) -> Result<Self> {
+        let root = path.as_ref();
+        if root.join("catalog.redb").exists() {
+            Self::open(root)
+        } else {
+            Self::init(root)
+        }
+    }
+
+    /// Opens an existing store with a custom embedder, or creates one if missing.
+    /// If the existing store has a different dimension or embedder, switches cleanly and re-embeds.
+    pub fn open_or_create_with_embedder(
+        path: impl AsRef<Path>,
+        embedder: Arc<dyn Embedder>,
+    ) -> Result<Self> {
+        let root = path.as_ref();
+        if root.join("catalog.redb").exists() {
+            let store = Self::open(root)?;
+            let meta = store.catalog.meta()?;
+            if meta.embedding_dim != embedder.dim() || meta.embedder_name != embedder.name() {
+                store.set_embedder(embedder, true)?;
+            } else {
+                *store.embedder.write() = embedder;
+            }
+            Ok(store)
+        } else {
+            Self::init_with_embedder(root, embedder)
+        }
+    }
+
+    pub fn open_with_embedder(
+        path: impl AsRef<Path>,
+        embedder: Arc<dyn Embedder>,
+    ) -> Result<Self> {
+        Self::open_with_providers(path, embedder, Arc::new(ExtractiveSynthesizer))
+    }
+
+    pub fn open_with_providers(
+        path: impl AsRef<Path>,
+        embedder: Arc<dyn Embedder>,
+        synthesizer: Arc<dyn Synthesizer>,
+    ) -> Result<Self> {
+        let root = path.as_ref().to_path_buf();
+        let catalog = Catalog::open(&root)?;
+        let meta = catalog.meta()?;
+        if embedder.dim() != meta.embedding_dim {
+            return Err(RuminexError::InvalidInput(format!(
+                "embedder dim {} does not match store embedding_dim {} (use set_embedder to switch & re-embed)",
+                embedder.dim(),
+                meta.embedding_dim
+            )));
+        }
+        let (cas, recovery) = CasPackStore::open(&root, DEFAULT_MAX_SEGMENT_BYTES, |seg_id| {
+            catalog.committed_segment_high_water(seg_id)
+        })?;
+        Ok(Self {
+            root,
+            catalog,
+            cas: RwLock::new(cas),
+            lexical: RwLock::new(HashMap::new()),
+            vectors: RwLock::new(HashMap::new()),
+            embedder: RwLock::new(embedder),
+            synthesizer,
+            write_lock: Mutex::new(()),
+            recovery,
+        })
+    }
+
+    pub fn current_embedder(&self) -> Arc<dyn Embedder> {
+        Arc::clone(&self.embedder.read())
+    }
+
+    pub fn embedder_info(&self) -> EmbedderInfo {
+        let emb = self.current_embedder();
+        let name = emb.name().to_string();
+        let provider = if name.starts_with("local") {
+            "local".to_string()
+        } else if name.starts_with("openai:") {
+            "openai_compatible".to_string()
+        } else {
+            "custom".to_string()
+        };
+        EmbedderInfo {
+            name,
+            provider,
+            dim: emb.dim(),
+        }
+    }
+
+    /// Switches the active embedder at runtime. When `reembed_all` is true (or when the vector
+    /// dimension changes), resets bucket vector segments to the new dimension and re-embeds all
+    /// active spans and Tier 1 memories cleanly.
+    pub fn set_embedder(
+        &self,
+        new_embedder: Arc<dyn Embedder>,
+        reembed_all: bool,
+    ) -> Result<EmbedderInfo> {
+        let _guard = self.write_lock.lock();
+        let old_dim = self.current_embedder().dim();
+        let new_dim = new_embedder.dim();
+        let new_name = new_embedder.name().to_string();
+        let dim_changed = old_dim != new_dim;
+        let must_reembed = reembed_all || dim_changed;
+
+        let buckets = self.catalog.list_buckets()?;
+
+        if must_reembed {
+            // Re-embed all buckets with the new embedder before committing swap
+            for bucket in &buckets {
+                let latest_versions = self.catalog.list_latest_version_ids(bucket)?;
+                let active_spans: Vec<SpanRecord> = self
+                    .catalog
+                    .list_bucket_spans(bucket)?
+                    .into_iter()
+                    .filter(|s| latest_versions.contains(&s.source_ref.version_id))
+                    .collect();
+
+                let mut span_texts = Vec::with_capacity(active_spans.len());
+                for sp in &active_spans {
+                    let txt = self
+                        .hydrate_source_ref(&sp.source_ref)
+                        .unwrap_or_else(|_| sp.preview.clone());
+                    span_texts.push(txt);
+                }
+                let text_refs: Vec<&str> = span_texts.iter().map(|s| s.as_str()).collect();
+                let new_vecs = if text_refs.is_empty() {
+                    Vec::new()
+                } else {
+                    new_embedder.embed_batch(&text_refs)?
+                };
+
+                // Re-embed Tier 1 memories too
+                let mut mems = self.catalog.list_tier1_memories(bucket)?;
+                if !mems.is_empty() {
+                    let mem_refs: Vec<&str> = mems.iter().map(|m| m.text.as_str()).collect();
+                    let mem_vecs = new_embedder.embed_batch(&mem_refs)?;
+                    for (m, v) in mems.iter_mut().zip(mem_vecs.into_iter()) {
+                        m.embedding = v;
+                    }
+                }
+
+                // Reset vector store file cleanly for the new dimension & write vectors
+                let mut vs = BucketVectorStore::reset(&self.root, bucket, new_dim)?;
+                let new_slots = vs.append_batch(&new_vecs)?;
+                self.vectors.write().insert(bucket.clone(), vs);
+
+                let slot_updates: Vec<(String, u64)> = active_spans
+                    .iter()
+                    .zip(new_slots.into_iter())
+                    .map(|(sp, slot)| (sp.span_id.clone(), slot))
+                    .collect();
+                self.catalog.update_span_vector_slots(bucket, &slot_updates)?;
+                self.catalog.update_tier1_memories(&mems)?;
+            }
+        }
+
+        self.catalog.update_embedder_meta(&new_name, new_dim)?;
+        *self.embedder.write() = new_embedder;
+        Ok(self.embedder_info())
+    }
+
+    pub fn root_path(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn recovery_summary(&self) -> &RecoverySummary {
+        &self.recovery
+    }
+
+    pub fn current_epoch(&self) -> Result<u64> {
+        Ok(self.catalog.meta()?.current_epoch)
+    }
+
+    pub fn list_buckets(&self) -> Result<Vec<String>> {
+        self.catalog.list_buckets()
+    }
+
+    pub fn list_epochs(&self) -> Result<Vec<EpochRecord>> {
+        self.catalog.list_epochs()
+    }
+
+    pub fn bucket_telemetry(&self, bucket: &str) -> Result<BucketTelemetry> {
+        validate_bucket(bucket)?;
+        self.catalog.get_bucket_telemetry(bucket)
+    }
+
+    // -----------------------------------------------------------------------
+    // Tier 2 Object Ingestion, Deletion & Span Access
+    // -----------------------------------------------------------------------
+
+    /// Writes an immutable object version into CAS + atomic manifest commit.
+    /// Superseding an existing key automatically writes a `SUPERSEDED_BY` edge and marks
+    /// dependent Tier 1 memories `stale = true`.
+    pub fn put_object(
+        &self,
+        bucket: &str,
+        key: &str,
+        data: &[u8],
+        metadata: Metadata,
+        index_now: bool,
+    ) -> Result<ObjectVersion> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+
+        let _guard = self.write_lock.lock();
+        let meta = self.catalog.meta()?;
+        let now_ms = Utc::now().timestamp_millis();
+        let version_id = Uuid::now_v7().to_string();
+        let content_hash = blake3::hash(data).to_hex().to_string();
+        let (content_type, _) = crate::chunker::detect_content_type(key, data);
+
+        let ranges = chunk_bytes(data);
+        let mut chunk_refs = Vec::with_capacity(ranges.len());
+        let mut new_chunks: Vec<([u8; 32], ChunkLocation)> = Vec::new();
+        let mut pending_in_batch: HashSet<[u8; 32]> = HashSet::new();
+
+        {
+            let mut cas = self.cas.write();
+            for (start, end) in ranges {
+                let slice = &data[start..end];
+                let hash = *blake3::hash(slice).as_bytes();
+                let hash_hex = hex_encode(&hash);
+
+                if !pending_in_batch.contains(&hash)
+                    && self.catalog.get_chunk_location(&hash)?.is_none()
+                {
+                    let loc = cas.append_chunk(&hash, slice)?;
+                    new_chunks.push((hash, loc));
+                    pending_in_batch.insert(hash);
+                }
+
+                chunk_refs.push(ChunkRef {
+                    hash: hash_hex,
+                    byte_len: (end - start) as u32,
+                    offset: start as u64,
+                });
+            }
+            if !new_chunks.is_empty() {
+                cas.sync()?;
+            }
+        }
+
+        let manifest = ObjectManifest {
+            schema_version: 1,
+            bucket: bucket.to_string(),
+            key: key.to_string(),
+            version_id: version_id.clone(),
+            content_hash: content_hash.clone(),
+            byte_len: data.len() as u64,
+            content_type: content_type.clone(),
+            metadata: metadata.clone(),
+            chunks: chunk_refs,
+            created_at_ms: now_ms,
+            ingested_epoch: meta.current_epoch,
+        };
+        let manifest_bytes = serde_json::to_vec(&manifest)?;
+        let manifest_hash = *blake3::hash(&manifest_bytes).as_bytes();
+        let manifest_hash_hex = hex_encode(&manifest_hash);
+
+        let record = ObjectVersionRecord {
+            bucket: bucket.to_string(),
+            key: key.to_string(),
+            version_id: version_id.clone(),
+            manifest_hash: manifest_hash_hex,
+            content_hash,
+            byte_len: data.len() as u64,
+            content_type,
+            metadata,
+            index_status: IndexStatus::Pending,
+            index_error: None,
+            span_count: 0,
+            created_at_ms: now_ms,
+            ingested_epoch: meta.current_epoch,
+            superseded_epoch: None,
+            superseded_by: None,
+            deleted_epoch: None,
+        };
+
+        let prev_version_id = self.catalog.commit_object_version(
+            &new_chunks,
+            &manifest_hash,
+            &manifest,
+            &record,
+        )?;
+
+        if index_now {
+            self.index_version_locked(
+                bucket,
+                key,
+                &version_id,
+                Some(data),
+                prev_version_id.as_deref(),
+            )?;
+            let updated = self.catalog.get_version_record(bucket, key, &version_id)?;
+            Ok(ObjectVersion::from(&updated))
+        } else {
+            Ok(ObjectVersion::from(&record))
+        }
+    }
+
+    /// Soft-deletes the latest pointer for `(bucket, key)` and propagates `stale = true`
+    /// to dependent Tier 1 memories while leaving raw CAS blobs intact.
+    /// Returns `(deleted_version_id, stale_memories_marked)`.
+    pub fn delete_object(&self, bucket: &str, key: &str) -> Result<(String, usize)> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+        let _guard = self.write_lock.lock();
+        let epoch = self.catalog.meta()?.current_epoch;
+        self.catalog.delete_object_latest(bucket, key, epoch)
+    }
+
+    pub fn index_pending(&self, bucket: Option<&str>) -> Result<usize> {
+        if let Some(b) = bucket {
+            validate_bucket(b)?;
+        }
+        let _guard = self.write_lock.lock();
+        let pending = self.catalog.list_pending_versions(bucket)?;
+        let mut count = 0usize;
+        for (b, k, vid) in pending {
+            self.index_version_locked(&b, &k, &vid, None, None)?;
+            count += 1;
+        }
+        Ok(count)
+    }
+
+    pub fn get_object(
+        &self,
+        bucket: &str,
+        key: &str,
+        version_id: Option<&str>,
+    ) -> Result<(ObjectVersion, Vec<u8>)> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+        let vid = self.catalog.resolve_version_id(bucket, key, version_id)?;
+        let rec = self.catalog.get_version_record(bucket, key, &vid)?;
+        let data = self.read_manifest_bytes(&rec.manifest_hash)?;
+        Ok((ObjectVersion::from(&rec), data))
+    }
+
+    pub fn list_object_versions(&self, bucket: &str, key: &str) -> Result<Vec<ObjectVersion>> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+        let recs = self.catalog.list_object_versions(bucket, key)?;
+        Ok(recs.iter().map(ObjectVersion::from).collect())
+    }
+
+    pub fn get_index_status(
+        &self,
+        bucket: &str,
+        key: &str,
+        version_id: Option<&str>,
+    ) -> Result<IndexStatusInfo> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+        let vid = self.catalog.resolve_version_id(bucket, key, version_id)?;
+        let rec = self.catalog.get_version_record(bucket, key, &vid)?;
+        Ok(IndexStatusInfo {
+            bucket: rec.bucket,
+            key: rec.key,
+            version_id: rec.version_id,
+            index_status: rec.index_status,
+            span_count: rec.span_count,
+            error: rec.index_error,
+            manifest_hash: rec.manifest_hash,
+        })
+    }
+
+    pub fn get_spans(
+        &self,
+        bucket: &str,
+        key: &str,
+        version_id: Option<&str>,
+    ) -> Result<Vec<SpanRecord>> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+        let vid = self.catalog.resolve_version_id(bucket, key, version_id)?;
+        self.catalog.get_version_spans(bucket, key, &vid)
+    }
+
+    pub fn hydrate_source_ref(&self, source_ref: &SourceRef) -> Result<String> {
+        let (_, bytes) = self.get_object(
+            &source_ref.bucket,
+            &source_ref.key,
+            Some(&source_ref.version_id),
+        )?;
+        if source_ref.byte_end > bytes.len() || source_ref.byte_start > source_ref.byte_end {
+            return Err(RuminexError::CorruptData(format!(
+                "source_ref byte range {}..{} out of bounds (len={})",
+                source_ref.byte_start,
+                source_ref.byte_end,
+                bytes.len()
+            )));
+        }
+        let slice = &bytes[source_ref.byte_start..source_ref.byte_end];
+        String::from_utf8(slice.to_vec())
+            .map_err(|e| RuminexError::CorruptData(format!("hydrated span invalid utf8: {e}")))
+    }
+
+    // -----------------------------------------------------------------------
+    // Tier 1 Derived Memories & Lineage Graph
+    // -----------------------------------------------------------------------
+
+    pub fn create_derived_memory(&self, req: CreateDerivedMemoryRequest) -> Result<Tier1Memory> {
+        validate_bucket(&req.bucket)?;
+        if req.text.trim().is_empty() {
+            return Err(RuminexError::InvalidInput(
+                "derived memory text must not be empty".to_string(),
+            ));
+        }
+        if req.source_refs.is_empty() {
+            return Err(RuminexError::InvalidInput(
+                "derived memory must include at least one SourceRef for truth grounding".to_string(),
+            ));
+        }
+
+        let _guard = self.write_lock.lock();
+        let epoch = self.catalog.meta()?.current_epoch;
+        let now_ms = Utc::now().timestamp_millis();
+        let embedding = self.current_embedder().embed(&req.text)?;
+        let memory_id = format!("mem_{}", &Uuid::now_v7().simple().to_string()[..24]);
+
+        let keys: Vec<String> = req.source_refs.iter().map(|r| r.key.clone()).collect();
+        let kb = LocalKnowledgeExtractor::extract_local(&[], &[req.text.clone()], &keys);
+        let statement_hash = canonical_statement_hash(&req.text);
+        let mem = Tier1Memory {
+            memory_id: memory_id.clone(),
+            bucket: req.bucket.clone(),
+            kind: req.kind,
+            title: kb.title,
+            text: req.text,
+            facts: kb.facts,
+            entities: kb.entities,
+            extractor: "manual".to_string(),
+            statement_hash,
+            reinforcement_count: 1,
+            vitality: 1.0,
+            embedding,
+            confidence: req.confidence.clamp(0.0, 1.0),
+            rumination_epoch: epoch,
+            stale: false,
+            stale_epoch: None,
+            stale_reason: None,
+            retired: false,
+            retired_epoch: None,
+            hit_count: 0,
+            miss_streak: 0,
+            created_at_ms: now_ms,
+            last_hit_at_ms: None,
+            source_refs: req.source_refs.clone(),
+            metadata: req.metadata,
+            cluster_tags: req.cluster_tags,
+        };
+
+        let mut edges = Vec::with_capacity(req.source_refs.len());
+        for sr in &req.source_refs {
+            let edge_id = format!(
+                "ed_drv_{}",
+                &blake3::hash(format!("{}\0{memory_id}\0{}", req.bucket, sr.span_id).as_bytes())
+                    .to_hex()[..20]
+            );
+            edges.push(GraphEdge {
+                edge_id,
+                bucket: req.bucket.clone(),
+                kind: EdgeKind::DerivedFrom,
+                from_id: memory_id.clone(),
+                to_id: sr.span_id.clone(),
+                weight: 1.0,
+                epoch,
+                created_at_ms: now_ms,
+                metadata: {
+                    let mut m = Metadata::new();
+                    m.insert("key".to_string(), sr.key.clone());
+                    m.insert("version_id".to_string(), sr.version_id.clone());
+                    m
+                },
+            });
+        }
+
+        self.catalog.insert_tier1_memory(&mem, &edges)?;
+        Ok(mem)
+    }
+
+    pub fn get_memory(&self, bucket: &str, memory_id: &str) -> Result<Tier1Memory> {
+        validate_bucket(bucket)?;
+        self.catalog
+            .get_tier1_memory(bucket, memory_id)?
+            .ok_or_else(|| RuminexError::NotFound(format!("memory {bucket}/{memory_id}")))
+    }
+
+    pub fn list_memories(
+        &self,
+        bucket: &str,
+        include_retired: bool,
+    ) -> Result<Vec<Tier1Memory>> {
+        validate_bucket(bucket)?;
+        let mut mems = self.catalog.list_tier1_memories(bucket)?;
+        if !include_retired {
+            mems.retain(|m| !m.retired);
+        }
+        mems.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+        Ok(mems)
+    }
+
+    pub fn retire_memory(&self, bucket: &str, memory_id: &str) -> Result<Tier1Memory> {
+        validate_bucket(bucket)?;
+        let _guard = self.write_lock.lock();
+        let epoch = self.catalog.meta()?.current_epoch;
+        self.catalog.retire_tier1_memory(bucket, memory_id, epoch)
+    }
+
+    pub fn restore_memory(&self, bucket: &str, memory_id: &str) -> Result<Tier1Memory> {
+        validate_bucket(bucket)?;
+        let _guard = self.write_lock.lock();
+        self.catalog.restore_tier1_memory(bucket, memory_id)
+    }
+
+    pub fn get_distill_schedule(&self) -> Result<DistillSchedule> {
+        self.catalog.get_distill_schedule()
+    }
+
+    pub fn set_distill_schedule(&self, schedule: DistillSchedule) -> Result<DistillSchedule> {
+        validate_bucket(&schedule.bucket)?;
+        let _guard = self.write_lock.lock();
+        self.catalog.set_distill_schedule(schedule)
+    }
+
+    pub fn list_distill_schedules(&self) -> Result<Vec<DistillSchedule>> {
+        self.catalog.list_distill_schedules()
+    }
+
+    pub fn create_distill_schedule(&self, mut schedule: DistillSchedule) -> Result<DistillSchedule> {
+        validate_bucket(&schedule.bucket)?;
+        schedule.schedule_id = format!("sch_{}", &Uuid::now_v7().simple().to_string()[..12]);
+        let _guard = self.write_lock.lock();
+        self.catalog.upsert_distill_schedule(schedule)
+    }
+
+    pub fn update_distill_schedule(
+        &self,
+        schedule_id: &str,
+        mut schedule: DistillSchedule,
+    ) -> Result<DistillSchedule> {
+        validate_bucket(&schedule.bucket)?;
+        schedule.schedule_id = schedule_id.to_string();
+        let _guard = self.write_lock.lock();
+        self.catalog.upsert_distill_schedule(schedule)
+    }
+
+    pub fn delete_distill_schedule(&self, schedule_id: &str) -> Result<bool> {
+        let _guard = self.write_lock.lock();
+        self.catalog.delete_distill_schedule(schedule_id)
+    }
+
+    pub fn run_distill_schedule(
+        &self,
+        schedule_id: &str,
+        trigger: &str,
+    ) -> Result<DistillRunRecord> {
+        let mut sched = self.catalog.get_distill_schedule_by_id(schedule_id)?;
+        let rec = self.distill(
+            &sched.bucket,
+            trigger,
+            Some(sched.min_core_hits),
+            Some(sched.shed_after_misses),
+            Some(sched.max_candidates),
+            true,
+        )?;
+        let now_ms = Utc::now().timestamp_millis();
+        sched.last_run_ms = Some(now_ms);
+        sched.next_run_ms = sched.compute_next_run_ms(now_ms);
+        let _ = self.catalog.upsert_distill_schedule(sched);
+        Ok(rec)
+    }
+
+    pub fn list_distill_runs(&self, limit: usize) -> Result<Vec<DistillRunRecord>> {
+        self.catalog.list_distill_runs(limit)
+    }
+
+    fn effective_extractor_config(&self) -> Result<(ExtractorConfig, String)> {
+        if let Some((cfg, src)) = ExtractorConfig::from_env_and_dotenv(&self.root) {
+            return Ok((cfg, src));
+        }
+        let cfg = self.catalog.get_extractor_config()?;
+        let src = if cfg.kind == "openai_compatible" {
+            "store".to_string()
+        } else {
+            ".env / default".to_string()
+        };
+        Ok((cfg, src))
+    }
+
+    pub fn extractor_info(&self) -> Result<ExtractorInfo> {
+        let (cfg, src) = self.effective_extractor_config()?;
+        Ok(cfg.to_info_with_source(&src))
+    }
+
+    pub fn set_extractor_config(&self, cfg: ExtractorConfig) -> Result<ExtractorInfo> {
+        // Validate config before persisting
+        let _ = build_knowledge_extractor(&cfg)?;
+        let _guard = self.write_lock.lock();
+        self.catalog.set_extractor_config(&cfg)?;
+        Ok(cfg.to_info())
+    }
+
+    /// Runs a full Distill cycle (extract knowledge from high-value Core hits into Derived,
+    /// link shared entities, shed low-vitality/stale leaves, and record run history).
+    pub fn distill(
+        &self,
+        bucket: &str,
+        trigger: &str,
+        min_core_hits: Option<u64>,
+        shed_after_misses: Option<u64>,
+        max_candidates: Option<usize>,
+        retire_unused: bool,
+    ) -> Result<DistillRunRecord> {
+        validate_bucket(bucket)?;
+        let start = Instant::now();
+        let started_at_ms = Utc::now().timestamp_millis();
+        let mut sched = self.catalog.get_distill_schedule()?;
+        let ext_info = self.extractor_info()?;
+
+        let core_evaluated = self.catalog.list_span_hit_stats(bucket)?.len();
+        let edges_before = self.catalog.list_bucket_edges(bucket)?.len();
+
+        let run = self.ruminate(RuminationOptions {
+            bucket: bucket.to_string(),
+            mode: RuminationMode::ConsolidateAndPrune,
+            max_candidates: max_candidates.unwrap_or(sched.max_candidates).max(1),
+            min_hits_to_consolidate: min_core_hits.unwrap_or(sched.min_core_hits).max(1),
+            retire_unused,
+            retire_miss_threshold: shed_after_misses.unwrap_or(sched.shed_after_misses).max(1),
+        })?;
+
+        let edges_after = self.catalog.list_bucket_edges(bucket)?.len();
+        let duration_ms = start.elapsed().as_millis() as u64;
+        let now_ms = Utc::now().timestamp_millis();
+
+        sched.last_run_ms = Some(now_ms);
+        sched.next_run_ms = sched.compute_next_run_ms(now_ms);
+        let _ = self.catalog.set_distill_schedule(sched);
+
+        let record = DistillRunRecord {
+            run_id: format!("dst_{}", &Uuid::now_v7().simple().to_string()[..16]),
+            trigger: trigger.to_string(),
+            bucket: bucket.to_string(),
+            epoch: run.epoch,
+            parent_epoch: run.parent_epoch,
+            extractor: ext_info.name,
+            core_evaluated,
+            promoted_count: run.consolidated_memories,
+            shed_count: run.retired_memories,
+            edges_linked: edges_after.saturating_sub(edges_before),
+            created_memory_ids: run.created_memory_ids,
+            shed_memory_ids: run.retired_memory_ids,
+            started_at_ms,
+            duration_ms,
+            note: None,
+        };
+        self.catalog.put_distill_run(&record)?;
+        Ok(record)
+    }
+
+    pub fn list_candidates(&self, bucket: &str, limit: usize) -> Result<Vec<ConsolidationCandidate>> {
+        validate_bucket(bucket)?;
+        let stats = self.catalog.list_span_hit_stats(bucket)?;
+        let mut out = Vec::with_capacity(stats.len().min(limit));
+        for st in stats.into_iter().take(limit.max(1)) {
+            let span = self.catalog.get_span(bucket, &st.span_id)?;
+            let mut co: Vec<(String, u64)> = st.co_hits.into_iter().collect();
+            co.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            out.push(ConsolidationCandidate {
+                bucket: st.bucket,
+                span_id: st.span_id,
+                hit_count: st.hit_count,
+                last_hit_ms: st.last_hit_ms,
+                recent_queries: st.recent_queries,
+                co_occurring_spans: co,
+                source_ref: span.as_ref().map(|s| s.source_ref.clone()),
+                preview: span.map(|s| s.preview),
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn get_lineage(&self, bucket: Option<&str>, memory_id: &str) -> Result<LineageView> {
+        let (resolved_bucket, memory) = if let Some(b) = bucket {
+            validate_bucket(b)?;
+            (b.to_string(), self.catalog.get_tier1_memory(b, memory_id)?)
+        } else if let Some(mem) = self.catalog.find_tier1_memory_any_bucket(memory_id)? {
+            (mem.bucket.clone(), Some(mem))
+        } else {
+            return Err(RuminexError::NotFound(format!("memory '{memory_id}'")));
+        };
+
+        let all_edges = self.catalog.list_bucket_edges(&resolved_bucket)?;
+        let mut relevant_nodes: HashSet<String> = HashSet::new();
+        relevant_nodes.insert(memory_id.to_string());
+
+        let mut source_refs = Vec::new();
+        if let Some(ref mem) = memory {
+            for sr in &mem.source_refs {
+                relevant_nodes.insert(sr.span_id.clone());
+                relevant_nodes.insert(sr.version_id.clone());
+            }
+            source_refs = mem.source_refs.clone();
+        }
+
+        let mut derived_from = Vec::new();
+        let mut co_occurs_in_query = Vec::new();
+        let mut superseded_by = Vec::new();
+        let mut relates_to = Vec::new();
+        let mut refined_by = Vec::new();
+        let mut supersedes = Vec::new();
+
+        for edge in all_edges {
+            let touches =
+                relevant_nodes.contains(&edge.from_id) || relevant_nodes.contains(&edge.to_id);
+            if !touches {
+                continue;
+            }
+            match edge.kind {
+                EdgeKind::DerivedFrom if edge.from_id == memory_id || edge.to_id == memory_id => {
+                    derived_from.push(edge);
+                }
+                EdgeKind::CoOccursInQuery => co_occurs_in_query.push(edge),
+                EdgeKind::SupersededBy => superseded_by.push(edge),
+                EdgeKind::RelatesTo if edge.from_id == memory_id || edge.to_id == memory_id => {
+                    relates_to.push(edge);
+                }
+                EdgeKind::RefinedBy if edge.from_id == memory_id || edge.to_id == memory_id => {
+                    refined_by.push(edge);
+                }
+                EdgeKind::Supersedes if edge.from_id == memory_id || edge.to_id == memory_id => {
+                    supersedes.push(edge);
+                }
+                _ => {}
+            }
+        }
+
+        let stale = memory.as_ref().map(|m| m.stale).unwrap_or(false);
+        let retired = memory.as_ref().map(|m| m.retired).unwrap_or(false);
+
+        Ok(LineageView {
+            bucket: resolved_bucket,
+            memory_id: memory_id.to_string(),
+            memory,
+            stale,
+            retired,
+            source_refs,
+            derived_from,
+            co_occurs_in_query,
+            superseded_by,
+            relates_to,
+            refined_by,
+            supersedes,
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Agent "Get More" Primitives & Bucket Inspection
+    // -----------------------------------------------------------------------
+
+    pub fn list_objects(&self, bucket: &str) -> Result<Vec<ObjectSummary>> {
+        validate_bucket(bucket)?;
+        self.catalog.list_bucket_objects(bucket)
+    }
+
+    pub fn list_chunks(&self, bucket: &str, limit: usize) -> Result<Vec<CoreChunkItem>> {
+        validate_bucket(bucket)?;
+        let latest_versions = self.catalog.list_latest_version_ids(bucket)?;
+        let spans = self.catalog.list_bucket_spans(bucket)?;
+        let hit_map: HashMap<String, u64> = self
+            .catalog
+            .list_span_hit_stats(bucket)?
+            .into_iter()
+            .map(|s| (s.span_id, s.hit_count))
+            .collect();
+        let distilled_spans: HashSet<String> = self
+            .catalog
+            .list_tier1_memories(bucket)?
+            .into_iter()
+            .filter(|m| !m.retired && !m.stale)
+            .flat_map(|m| m.source_refs.into_iter().map(|sr| sr.span_id))
+            .collect();
+
+        let mut chunks: Vec<CoreChunkItem> = spans
+            .into_iter()
+            .filter(|sp| latest_versions.contains(&sp.source_ref.version_id))
+            .map(|sp| {
+                let hit_count = hit_map.get(&sp.span_id).copied().unwrap_or(0);
+                let is_distilled = distilled_spans.contains(&sp.span_id);
+                let byte_len = sp
+                    .source_ref
+                    .byte_end
+                    .saturating_sub(sp.source_ref.byte_start);
+                CoreChunkItem {
+                    span_id: sp.span_id,
+                    bucket: sp.source_ref.bucket,
+                    key: sp.source_ref.key,
+                    version_id: sp.source_ref.version_id,
+                    ordinal: sp.ordinal,
+                    byte_start: sp.source_ref.byte_start,
+                    byte_end: sp.source_ref.byte_end,
+                    byte_len,
+                    content_hash: sp.content_hash,
+                    section: sp.section,
+                    preview: sp.preview,
+                    metadata: sp.metadata,
+                    hit_count,
+                    is_distilled,
+                }
+            })
+            .collect();
+
+        chunks.sort_by(|a, b| {
+            b.hit_count
+                .cmp(&a.hit_count)
+                .then_with(|| a.key.cmp(&b.key))
+                .then_with(|| a.ordinal.cmp(&b.ordinal))
+        });
+        chunks.truncate(limit.max(1));
+        Ok(chunks)
+    }
+
+    pub fn list_schemas(&self, bucket: &str) -> Result<Vec<SchemaDefinition>> {
+        validate_bucket(bucket)?;
+        self.catalog.list_bucket_schemas(bucket)
+    }
+
+    /// Expands surrounding context (`before` preceding spans, `after` following spans) around a
+    /// hit span within the same immutable object version, hydrating exact text from CAS.
+    pub fn expand_span(
+        &self,
+        bucket: &str,
+        key: &str,
+        version_id: &str,
+        span_id: &str,
+        before: usize,
+        after: usize,
+    ) -> Result<ExpandedSpanWindow> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+        let all_spans = self.catalog.get_version_spans(bucket, key, version_id)?;
+        let Some(pos) = all_spans.iter().position(|s| s.span_id == span_id) else {
+            return Err(RuminexError::NotFound(format!(
+                "span {span_id} not found in {bucket}/{key}@{version_id}"
+            )));
+        };
+        let (_, raw_bytes) = self.get_object(bucket, key, Some(version_id))?;
+
+        let lo = pos.saturating_sub(before);
+        let hi = (pos + after + 1).min(all_spans.len());
+        let mut items = Vec::with_capacity(hi - lo);
+        for (i, sp) in all_spans[lo..hi].iter().enumerate() {
+            let slice = raw_bytes
+                .get(sp.source_ref.byte_start..sp.source_ref.byte_end)
+                .unwrap_or(&[]);
+            let text = String::from_utf8_lossy(slice).into_owned();
+            items.push(ExpandedSpanItem {
+                span: sp.clone(),
+                text,
+                is_target: lo + i == pos,
+            });
+        }
+
+        Ok(ExpandedSpanWindow {
+            bucket: bucket.to_string(),
+            key: key.to_string(),
+            version_id: version_id.to_string(),
+            target_span_id: span_id.to_string(),
+            total_spans_in_version: all_spans.len(),
+            spans: items,
+        })
+    }
+
+    /// 1-hop graph traversal from any Tier 1 memory ID or Tier 2 span ID.
+    /// Enables agents to follow `RELATES_TO`, `REFINED_BY`, `DERIVED_FROM`, and `CO_OCCURS_IN_QUERY`.
+    pub fn neighbors(&self, bucket: &str, node_id: &str, limit: usize) -> Result<NeighborsView> {
+        validate_bucket(bucket)?;
+        let all_edges = self.catalog.list_bucket_edges(bucket)?;
+        let mem_map: HashMap<String, Tier1Memory> = self
+            .catalog
+            .list_tier1_memories(bucket)?
+            .into_iter()
+            .map(|m| (m.memory_id.clone(), m))
+            .collect();
+
+        let mut out = Vec::new();
+        let mut seen: HashSet<(String, EdgeKind)> = HashSet::new();
+
+        for edge in all_edges {
+            let (other_id, direction) = if edge.from_id == node_id {
+                (edge.to_id.clone(), "outgoing".to_string())
+            } else if edge.to_id == node_id {
+                (edge.from_id.clone(), "incoming".to_string())
+            } else {
+                continue;
+            };
+
+            if !seen.insert((other_id.clone(), edge.kind)) {
+                continue;
+            }
+
+            if let Some(mem) = mem_map.get(&other_id) {
+                let label = mem
+                    .source_refs
+                    .first()
+                    .map(|r| r.key.clone())
+                    .unwrap_or_else(|| mem.kind.clone());
+                out.push(NeighborItem {
+                    node_id: mem.memory_id.clone(),
+                    node_kind: "derived_memory".to_string(),
+                    edge_kind: edge.kind,
+                    direction,
+                    weight: edge.weight,
+                    label,
+                    text: mem.text.clone(),
+                    stale: mem.stale,
+                    retired: mem.retired,
+                    source_refs: mem.source_refs.clone(),
+                });
+            } else if let Some(sp) = self.catalog.get_span(bucket, &other_id)? {
+                out.push(NeighborItem {
+                    node_id: sp.span_id.clone(),
+                    node_kind: "span".to_string(),
+                    edge_kind: edge.kind,
+                    direction,
+                    weight: edge.weight,
+                    label: format!(
+                        "{}[{}:{}]",
+                        sp.source_ref.key, sp.source_ref.byte_start, sp.source_ref.byte_end
+                    ),
+                    text: sp.preview.clone(),
+                    stale: sp.superseded_epoch.is_some(),
+                    retired: false,
+                    source_refs: vec![sp.source_ref],
+                });
+            }
+        }
+
+        out.sort_by(|a, b| {
+            b.weight
+                .total_cmp(&a.weight)
+                .then_with(|| a.node_id.cmp(&b.node_id))
+        });
+        out.truncate(limit.max(1));
+
+        Ok(NeighborsView {
+            bucket: bucket.to_string(),
+            node_id: node_id.to_string(),
+            neighbors: out,
+        })
+    }
+
+    /// Returns the bucket's grounded memory graph (Tier 1 memories + connected/hot Tier 2 spans + typed edges).
+    pub fn get_bucket_graph(&self, bucket: &str) -> Result<BucketGraph> {
+        validate_bucket(bucket)?;
+        let epoch = self.catalog.meta()?.current_epoch;
+        let mems = self.catalog.list_tier1_memories(bucket)?;
+        let edges = self.catalog.list_bucket_edges(bucket)?;
+        let hit_stats: HashMap<String, u64> = self
+            .catalog
+            .list_span_hit_stats(bucket)?
+            .into_iter()
+            .map(|s| (s.span_id, s.hit_count))
+            .collect();
+
+        let mut nodes = Vec::new();
+        let mut included_ids: HashSet<String> = HashSet::new();
+
+        for m in &mems {
+            let vitality = compute_vitality(m.hit_count, m.miss_streak, m.stale, m.retired);
+            let status = if m.retired {
+                "retired"
+            } else if m.stale {
+                "stale"
+            } else if vitality < 0.45 {
+                "fading"
+            } else {
+                "active"
+            };
+            let label = m
+                .source_refs
+                .first()
+                .map(|r| r.key.clone())
+                .unwrap_or_else(|| m.memory_id.clone());
+            let title = if !m.title.trim().is_empty() {
+                m.title.clone()
+            } else {
+                label.clone()
+            };
+            included_ids.insert(m.memory_id.clone());
+            nodes.push(GraphNode {
+                id: m.memory_id.clone(),
+                kind: "derived_memory".to_string(),
+                statement_kind: m.kind.clone(),
+                label,
+                title,
+                text: m.text.clone(),
+                status: status.to_string(),
+                hits: m.hit_count,
+                confidence: m.confidence,
+                vitality,
+                miss_streak: m.miss_streak,
+                entities: m.entities.clone(),
+                facts_count: m.facts.len(),
+                reinforcement_count: m.reinforcement_count.max(1),
+                epoch: m.rumination_epoch,
+                metadata: m.metadata.clone(),
+                source_refs: m.source_refs.clone(),
+            });
+        }
+
+        // Include spans referenced by Tier 1 memories or hot candidates
+        let mut span_ids_needed: HashSet<String> = HashSet::new();
+        for m in &mems {
+            for sr in &m.source_refs {
+                span_ids_needed.insert(sr.span_id.clone());
+            }
+        }
+        for (sid, &hc) in &hit_stats {
+            if hc >= 1 {
+                span_ids_needed.insert(sid.clone());
+            }
+        }
+        let mut sorted_sids: Vec<String> = span_ids_needed.into_iter().collect();
+        sorted_sids.sort();
+        for sid in sorted_sids.into_iter().take(60) {
+            if let Some(sp) = self.catalog.get_span(bucket, &sid)? {
+                let hc = hit_stats.get(&sid).copied().unwrap_or(0);
+                let status = if hc >= 2 { "hot" } else { "ingested" };
+                included_ids.insert(sp.span_id.clone());
+                nodes.push(GraphNode {
+                    id: sp.span_id.clone(),
+                    kind: "span".to_string(),
+                    statement_kind: "chunk".to_string(),
+                    label: format!(
+                        "{}[{}:{}]",
+                        sp.source_ref.key, sp.source_ref.byte_start, sp.source_ref.byte_end
+                    ),
+                    title: sp
+                        .section
+                        .clone()
+                        .unwrap_or_else(|| sp.source_ref.key.clone()),
+                    text: sp.preview.clone(),
+                    status: status.to_string(),
+                    hits: hc,
+                    confidence: 1.0,
+                    vitality: 1.0,
+                    miss_streak: 0,
+                    entities: Vec::new(),
+                    facts_count: 0,
+                    reinforcement_count: 0,
+                    epoch: sp.ingested_epoch,
+                    metadata: sp.metadata.clone(),
+                    source_refs: vec![sp.source_ref],
+                });
+            }
+        }
+
+        let filtered_edges: Vec<GraphEdge> = edges
+            .into_iter()
+            .filter(|e| included_ids.contains(&e.from_id) && included_ids.contains(&e.to_id))
+            .collect();
+
+        Ok(BucketGraph {
+            bucket: bucket.to_string(),
+            epoch,
+            nodes,
+            edges: filtered_edges,
+        })
+    }
+
+    /// Computes a historical or live snapshot for `bucket` at `epoch` (powers the Epoch Time-Travel Concentric Circles).
+    pub fn get_epoch_snapshot(&self, bucket: &str, epoch: u64) -> Result<EpochSnapshot> {
+        validate_bucket(bucket)?;
+        let current_epoch = self.catalog.meta()?.current_epoch;
+        let is_historical = epoch < current_epoch;
+
+        let mems = self.catalog.list_tier1_memories(bucket)?;
+        let mut tier1_active = 0usize;
+        let mut tier1_stale = 0usize;
+        let mut tier1_retired = 0usize;
+        let mut tier1_bytes = 0u64;
+
+        for m in &mems {
+            if m.rumination_epoch > epoch {
+                continue;
+            }
+            let est_bytes = (m.text.len() + m.embedding.len() * 4 + 256) as u64;
+            tier1_bytes += est_bytes;
+            let retired_at = if is_historical {
+                m.retired_epoch.map_or(false, |re| epoch >= re)
+            } else {
+                m.retired
+            };
+            let stale_at = if is_historical {
+                m.stale_epoch.map_or(false, |se| epoch >= se)
+            } else {
+                m.stale
+            };
+            if retired_at {
+                tier1_retired += 1;
+            } else {
+                tier1_active += 1;
+                if stale_at {
+                    tier1_stale += 1;
+                }
+            }
+        }
+
+        let versions = self.catalog.list_bucket_versions(bucket)?;
+        let mut visible_keys: HashSet<String> = HashSet::new();
+        let mut tier2_bytes = 0u64;
+        for v in &versions {
+            if v.ingested_epoch <= epoch {
+                tier2_bytes += v.byte_len;
+                if v.superseded_epoch.map_or(true, |se| epoch < se) {
+                    visible_keys.insert(v.key.clone());
+                }
+            }
+        }
+
+        let all_spans = self.catalog.list_bucket_spans(bucket)?;
+        let mut tier2_spans = 0usize;
+        let mut domains: std::collections::BTreeMap<String, usize> =
+            std::collections::BTreeMap::new();
+        for sp in &all_spans {
+            if sp.ingested_epoch <= epoch && sp.superseded_epoch.map_or(true, |se| epoch < se) {
+                tier2_spans += 1;
+                let dom = sp
+                    .metadata
+                    .get("domain")
+                    .or_else(|| sp.metadata.get("topic"))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        sp.source_ref
+                            .key
+                            .split_once('/')
+                            .map(|(d, _)| d.to_string())
+                            .unwrap_or_else(|| "general".to_string())
+                    });
+                *domains.entry(dom).or_insert(0) += 1;
+            }
+        }
+
+        let (tier1_hits, tier2_hits, escalations, candidates_pruned, candidates_scanned, t1_lat, t2_lat) =
+            if !is_historical {
+                let tel = self.catalog.get_bucket_telemetry(bucket)?;
+                let t1_avg = if tel.tier1_hits > 0 {
+                    tel.tier1_latency_sum_ms / tel.tier1_hits as f64
+                } else {
+                    0.0
+                };
+                let t2_avg = if tel.tier2_hits > 0 {
+                    tel.tier2_latency_sum_ms / tel.tier2_hits as f64
+                } else {
+                    0.0
+                };
+                (
+                    tel.tier1_hits,
+                    tel.tier2_hits,
+                    tel.escalations,
+                    tel.total_pruned_candidates,
+                    tel.total_scanned_candidates,
+                    t1_avg,
+                    t2_avg,
+                )
+            } else {
+                // Reconstruct historical epoch traffic deterministically from logged query traces
+                let traces = self.catalog.list_query_traces(bucket, Some(epoch))?;
+                let mut t1_h = 0u64;
+                let mut t2_h = 0u64;
+                let mut esc = 0u64;
+                let mut pr = 0u64;
+                let mut sc = 0u64;
+                let mut t1_sum = 0.0;
+                let mut t2_sum = 0.0;
+                for tr in traces {
+                    if tr.served_tier == MemoryTier::Derived {
+                        t1_h += 1;
+                        t1_sum += tr.latency_ms;
+                    } else {
+                        t2_h += 1;
+                        t2_sum += tr.latency_ms;
+                    }
+                    if tr.escalated {
+                        esc += 1;
+                    }
+                    pr += tr.candidates_pruned as u64;
+                    sc += tr.candidates_scanned as u64;
+                }
+                (
+                    t1_h,
+                    t2_h,
+                    esc,
+                    pr,
+                    sc,
+                    if t1_h > 0 { t1_sum / t1_h as f64 } else { 0.0 },
+                    if t2_h > 0 { t2_sum / t2_h as f64 } else { 0.0 },
+                )
+            };
+
+        let hot_candidates = self
+            .catalog
+            .list_span_hit_stats(bucket)?
+            .into_iter()
+            .filter(|s| s.hit_count >= 2)
+            .count();
+
+        Ok(EpochSnapshot {
+            bucket: bucket.to_string(),
+            epoch,
+            current_epoch,
+            tier1_active,
+            tier1_stale,
+            tier1_retired,
+            tier1_hits,
+            tier1_bytes,
+            tier2_objects: visible_keys.len(),
+            tier2_spans,
+            tier2_hits,
+            tier2_bytes,
+            escalations,
+            candidates_pruned,
+            candidates_scanned,
+            tier1_avg_latency_ms: t1_lat,
+            tier2_avg_latency_ms: t2_lat,
+            domains,
+            hot_candidates,
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Tiered Hybrid Recall (Tier 1 -> Tier 2 Escalation + Pruning)
+    // -----------------------------------------------------------------------
+
+    pub fn recall(&self, options: RecallOptions) -> Result<RecallResponse> {
+        let start = Instant::now();
+        validate_bucket(&options.bucket)?;
+
+        let meta = self.catalog.meta()?;
+        let is_replay = options.at_epoch.is_some();
+        let epoch = options.at_epoch.unwrap_or(meta.current_epoch);
+        let top_k = options.top_k.max(1);
+        let query_vec = self.current_embedder().embed(&options.query)?;
+        let query_tokens = tokenize(&options.query);
+
+        // Phase 1: Tier 1 Derived Memory Search (unless IngestedOnly)
+        let is_blended = options.tier_policy == TierPolicy::Blended;
+        let mut missed_tier1_ids: Vec<String> = Vec::new();
+        let mut blended_derived_hits: Vec<RecallHit> = Vec::new();
+        let mut blended_covered_span_ids: HashSet<String> = HashSet::new();
+        let mut blended_active_t1_ids: Vec<String> = Vec::new();
+        let mut blended_t1_scanned: usize = 0;
+
+        if options.tier_policy != TierPolicy::IngestedOnly {
+            let all_t1 = self.catalog.list_tier1_memories(&options.bucket)?;
+            let active_t1: Vec<Tier1Memory> = all_t1
+                .into_iter()
+                .filter(|m| {
+                    is_tier1_visible_at(m, epoch, is_replay)
+                        && matches_filters(&m.metadata, &options.filters)
+                })
+                .collect();
+
+            let active_t1_ids: Vec<String> =
+                active_t1.iter().map(|m| m.memory_id.clone()).collect();
+            let t1_scanned = active_t1.len();
+
+            let mut t1_scored: Vec<(f32, f32, f32, Tier1Memory)> =
+                Vec::with_capacity(active_t1.len());
+            for mem in active_t1 {
+                let vec_sim = cosine_similarity(&query_vec, &mem.embedding).max(0.0);
+                let lex_haystack = format!(
+                    "{} {} {} {} {}",
+                    mem.title,
+                    mem.text,
+                    mem.facts.join(" "),
+                    mem.entities.join(" "),
+                    mem.cluster_tags.join(" ")
+                );
+                let lex_ov = token_overlap_score(&query_tokens, &lex_haystack);
+                let relevance = (0.45 * vec_sim + 0.55 * lex_ov).clamp(0.0, 1.0);
+                let eff_conf = (relevance.sqrt() * mem.confidence).clamp(0.0, 1.0);
+                if eff_conf > 0.0 || options.query.trim().is_empty() {
+                    let conf = if options.query.trim().is_empty() {
+                        mem.confidence
+                    } else {
+                        eff_conf
+                    };
+                    t1_scored.push((conf, lex_ov, vec_sim, mem));
+                }
+            }
+
+            t1_scored.sort_by(|a, b| {
+                b.0.total_cmp(&a.0)
+                    .then_with(|| a.3.memory_id.cmp(&b.3.memory_id))
+            });
+
+            if is_blended {
+                blended_active_t1_ids = active_t1_ids;
+                blended_t1_scanned = t1_scanned;
+                let edge_neighbors = self.build_related_index(&options.bucket)?;
+                for (conf, lex_ov, vec_sim, mem) in t1_scored {
+                    let matched = options.query.trim().is_empty()
+                        || (conf >= 0.25 && (lex_ov > 0.0 || vec_sim >= 0.25));
+                    if !matched {
+                        continue;
+                    }
+                    // Exclude every Core chunk cited by a matching Derived statement from Core results
+                    for sr in &mem.source_refs {
+                        blended_covered_span_ids.insert(sr.span_id.clone());
+                    }
+                    if blended_derived_hits.len() < top_k {
+                        let evidence = if options.hydrate_evidence {
+                            if let Some(first_sr) = mem.source_refs.first() {
+                                self.hydrate_source_ref(first_sr).ok()
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        let related_ids = edge_neighbors
+                            .get(&mem.memory_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        blended_derived_hits.push(RecallHit {
+                            id: mem.memory_id,
+                            tier: MemoryTier::Derived,
+                            kind: mem.kind,
+                            score: conf,
+                            lexical_score: lex_ov,
+                            vector_score: vec_sim,
+                            confidence: conf,
+                            title: mem.title,
+                            text: mem.text,
+                            facts: mem.facts,
+                            entities: mem.entities,
+                            evidence,
+                            source_refs: mem.source_refs,
+                            metadata: mem.metadata,
+                            stale: mem.stale,
+                            related_ids,
+                        });
+                    }
+                }
+            } else {
+                let best_passes = t1_scored
+                    .first()
+                    .map(|(conf, _, _, mem)| {
+                        *conf >= options.min_confidence && !mem.source_refs.is_empty()
+                    })
+                    .unwrap_or(false);
+
+                if options.tier_policy == TierPolicy::DerivedOnly || best_passes {
+                    let threshold = if options.tier_policy == TierPolicy::DerivedOnly {
+                        0.0
+                    } else {
+                        (options.min_confidence * 0.65).min(options.min_confidence)
+                    };
+
+                    let mut hits = Vec::new();
+                    let mut hit_ids = Vec::new();
+
+                    let edge_neighbors = self.build_related_index(&options.bucket)?;
+                    for (conf, lex_ov, vec_sim, mem) in t1_scored.into_iter().take(top_k) {
+                        if conf < threshold {
+                            continue;
+                        }
+                        let evidence = if options.hydrate_evidence {
+                            if let Some(first_sr) = mem.source_refs.first() {
+                                self.hydrate_source_ref(first_sr).ok()
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        let related_ids = edge_neighbors
+                            .get(&mem.memory_id)
+                            .cloned()
+                            .unwrap_or_default();
+                        hit_ids.push(mem.memory_id.clone());
+                        hits.push(RecallHit {
+                            id: mem.memory_id,
+                            tier: MemoryTier::Derived,
+                            kind: mem.kind,
+                            score: conf,
+                            lexical_score: lex_ov,
+                            vector_score: vec_sim,
+                            confidence: conf,
+                            title: mem.title,
+                            text: mem.text,
+                            facts: mem.facts,
+                            entities: mem.entities,
+                            evidence,
+                            source_refs: mem.source_refs,
+                            metadata: mem.metadata,
+                            stale: mem.stale,
+                            related_ids,
+                        });
+                    }
+
+                    let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
+                    let resp = RecallResponse {
+                        query: options.query.clone(),
+                        bucket: options.bucket.clone(),
+                        epoch,
+                        tier_policy: options.tier_policy,
+                        served_tier: MemoryTier::Derived,
+                        escalated: false,
+                        candidates_scanned: t1_scanned,
+                        candidates_pruned: 0,
+                        latency_ms,
+                        hits,
+                    };
+
+                    if !is_replay {
+                        let _ = self.catalog.record_tier1_recall_telemetry(
+                            &options.bucket,
+                            &hit_ids,
+                            &active_t1_ids,
+                            t1_scanned,
+                            0,
+                            latency_ms,
+                        );
+                        if options.log_replay {
+                            let _ = self.log_query_trace(&options, &resp);
+                        }
+                    }
+                    return Ok(resp);
+                }
+
+                // Tier 1 missed or scored below min_confidence -> escalate to Tier 2
+                missed_tier1_ids = active_t1_ids;
+            }
+        }
+
+        // Phase 2: Tier 2 Ingested Retrieval (Prune via metadata + routing clusters + Tantivy -> Exact rerank)
+        let escalated = options.tier_policy == TierPolicy::DerivedThenIngested;
+        let latest_versions = if !is_replay {
+            Some(self.catalog.list_latest_version_ids(&options.bucket)?)
+        } else {
+            None
+        };
+
+        let is_span_visible = |s: &SpanRecord| -> bool {
+            let vis = if let Some(ref latest) = latest_versions {
+                latest.contains(&s.source_ref.version_id)
+            } else {
+                s.ingested_epoch <= epoch && s.superseded_epoch.map_or(true, |sup| epoch < sup)
+            };
+            vis && matches_filters(&s.metadata, &options.filters)
+        };
+
+        let (candidates, candidates_pruned, lexical_map): (
+            Vec<SpanRecord>,
+            usize,
+            HashMap<String, f32>,
+        ) = if options.exact {
+            // Exact mode: score every predicate-matching visible span without heuristic pruning
+            let active_spans: Vec<SpanRecord> = self
+                .catalog
+                .list_bucket_spans(&options.bucket)?
+                .into_iter()
+                .filter(&is_span_visible)
+                .collect();
+
+            let lex_limit = active_spans.len().max(top_k * 25).max(200);
+            let lexical_hits = self.search_lexical(
+                &options.bucket,
+                &options.query,
+                &options.filters,
+                lex_limit,
+            )?;
+            let lex_map: HashMap<String, f32> = lexical_hits
+                .into_iter()
+                .map(|h| (h.span_id, h.bm25_score))
+                .collect();
+
+            (active_spans, 0, lex_map)
+        } else {
+            // Pruned-then-exact path: avoids loading full corpus into RAM!
+            // 1. Check epoch routing clusters
+            let clusters = self
+                .catalog
+                .get_routing_clusters_at_epoch(&options.bucket, epoch)?;
+            let clustered_span_ids: HashSet<String> = clusters
+                .iter()
+                .flat_map(|c| c.span_ids.iter().cloned())
+                .collect();
+            let total_clustered_spans = clustered_span_ids.len();
+            let routed_span_set: Option<HashSet<String>> = if clusters.len() >= 2 {
+                Some(select_routing_cluster_spans(
+                    &clusters,
+                    &query_vec,
+                    &query_tokens,
+                ))
+            } else {
+                None
+            };
+
+            // 2. Tantivy lexical BM25 + metadata predicate pruning
+            let lex_limit = (top_k * 25).max(200);
+            let lexical_hits = self.search_lexical(
+                &options.bucket,
+                &options.query,
+                &options.filters,
+                lex_limit,
+            )?;
+            let lex_map: HashMap<String, f32> = lexical_hits
+                .iter()
+                .map(|h| (h.span_id.clone(), h.bm25_score))
+                .collect();
+
+            // Fetch visible spans from Tantivy lexical candidates first so newly ingested
+            // post-rumination spans (not yet in routing clusters) are never hidden.
+            let candidate_ids: Vec<String> = lexical_hits
+                .iter()
+                .map(|h| h.span_id.clone())
+                .collect();
+
+            let visible_lex: Vec<SpanRecord> = self
+                .catalog
+                .get_spans_by_ids(&options.bucket, &candidate_ids)?
+                .into_iter()
+                .filter(&is_span_visible)
+                .collect();
+
+            let mut surviving: Vec<SpanRecord> = if let Some(ref allowed) = routed_span_set {
+                let narrowed: Vec<SpanRecord> = visible_lex
+                    .iter()
+                    .filter(|sp| {
+                        allowed.contains(&sp.span_id)
+                            || !clustered_span_ids.contains(&sp.span_id)
+                    })
+                    .cloned()
+                    .collect();
+                if !narrowed.is_empty() {
+                    narrowed
+                } else {
+                    visible_lex
+                }
+            } else {
+                visible_lex
+            };
+
+            // Fallback when lexical returned 0 matches (e.g., pure semantic/subword match)
+            if surviving.is_empty() {
+                if let Some(ref allowed) = routed_span_set {
+                    let fallback_ids: Vec<String> = allowed.iter().take(500).cloned().collect();
+                    surviving = self
+                        .catalog
+                        .get_spans_by_ids(&options.bucket, &fallback_ids)?
+                        .into_iter()
+                        .filter(&is_span_visible)
+                        .collect();
+                } else {
+                    let cap = (top_k * 50).max(500);
+                    surviving = self
+                        .catalog
+                        .list_bucket_spans(&options.bucket)?
+                        .into_iter()
+                        .filter(&is_span_visible)
+                        .take(cap)
+                        .collect();
+                }
+            }
+
+            let universe_est = if total_clustered_spans > 0 {
+                total_clustered_spans.max(surviving.len())
+            } else {
+                self.catalog.counts()?.span_count.max(surviving.len())
+            };
+            let pruned = universe_est.saturating_sub(surviving.len());
+
+            (surviving, pruned, lex_map)
+        };
+
+        let candidates_scanned = candidates.len();
+        if candidates_scanned == 0 {
+            let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
+            if is_blended {
+                let mut hits = blended_derived_hits;
+                hits.truncate(top_k);
+                let hit_ids: Vec<String> = hits.iter().map(|h| h.id.clone()).collect();
+                let served_tier = if hits.is_empty() {
+                    MemoryTier::Ingested
+                } else {
+                    MemoryTier::Derived
+                };
+                let resp = RecallResponse {
+                    query: options.query.clone(),
+                    bucket: options.bucket.clone(),
+                    epoch,
+                    tier_policy: options.tier_policy,
+                    served_tier,
+                    escalated: false,
+                    candidates_scanned: blended_t1_scanned,
+                    candidates_pruned,
+                    latency_ms,
+                    hits,
+                };
+                if !is_replay {
+                    let _ = self.catalog.record_blended_recall_telemetry(
+                        &options.bucket,
+                        epoch,
+                        &options.query,
+                        &hit_ids,
+                        &blended_active_t1_ids,
+                        &[],
+                        blended_t1_scanned,
+                        candidates_pruned,
+                        latency_ms,
+                    );
+                    if options.log_replay {
+                        let _ = self.log_query_trace(&options, &resp);
+                    }
+                }
+                return Ok(resp);
+            }
+            let resp = RecallResponse {
+                query: options.query.clone(),
+                bucket: options.bucket.clone(),
+                epoch,
+                tier_policy: options.tier_policy,
+                served_tier: MemoryTier::Ingested,
+                escalated,
+                candidates_scanned: 0,
+                candidates_pruned,
+                latency_ms,
+                hits: Vec::new(),
+            };
+            if !is_replay && options.log_replay {
+                let _ = self.log_query_trace(&options, &resp);
+            }
+            return Ok(resp);
+        }
+
+        // Exact similarity + hybrid reranking on surviving candidates via mmap
+        self.ensure_vector_store(&options.bucket)?;
+        let vectors_guard = self.vectors.read();
+        let vec_store = vectors_guard.get(&options.bucket).ok_or_else(|| {
+            RuminexError::Internal("vector store missing after initialization".to_string())
+        })?;
+
+        let mut scored: Vec<(f32, f32, f32, SpanRecord)> = Vec::with_capacity(candidates.len());
+        for span in candidates {
+            if is_blended && blended_covered_span_ids.contains(&span.span_id) {
+                continue;
+            }
+            let bm25 = lexical_map.get(&span.span_id).copied().unwrap_or(0.0);
+            let bm25_norm = if bm25 > 0.0 {
+                bm25 / (bm25 + 2.0)
+            } else {
+                0.0
+            };
+
+            let vec_sim = if let Some(slot) = span.vector_slot {
+                let v = vec_store.get_vector(slot)?;
+                cosine_similarity(&query_vec, &v).max(0.0)
+            } else {
+                0.0
+            };
+
+            let combined = if bm25 > 0.0 {
+                0.55 * vec_sim + 0.45 * bm25_norm
+            } else {
+                vec_sim
+            };
+            if is_blended
+                && !options.query.trim().is_empty()
+                && bm25 <= 0.0
+                && vec_sim < 0.15
+            {
+                continue;
+            }
+            scored.push((combined, bm25, vec_sim, span));
+        }
+        drop(vectors_guard);
+
+        scored.sort_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then_with(|| a.3.span_id.cmp(&b.3.span_id))
+        });
+        scored.truncate(top_k);
+
+        let mut obj_cache: HashMap<(String, String), Vec<u8>> = HashMap::new();
+        let mut hits = Vec::with_capacity(scored.len());
+        let mut returned_span_ids = Vec::with_capacity(scored.len());
+
+        let edge_neighbors = self.build_related_index(&options.bucket)?;
+        for (score, bm25, vec_sim, span) in scored {
+            let (text, evidence) = if options.hydrate_evidence {
+                let cache_key = (
+                    span.source_ref.key.clone(),
+                    span.source_ref.version_id.clone(),
+                );
+                if !obj_cache.contains_key(&cache_key) {
+                    let (_, bytes) = self.get_object(
+                        &span.source_ref.bucket,
+                        &span.source_ref.key,
+                        Some(&span.source_ref.version_id),
+                    )?;
+                    obj_cache.insert(cache_key.clone(), bytes);
+                }
+                let raw = &obj_cache[&cache_key];
+                let slice = raw
+                    .get(span.source_ref.byte_start..span.source_ref.byte_end)
+                    .ok_or_else(|| {
+                        RuminexError::CorruptData(format!(
+                            "span {} offsets {}..{} out of bounds",
+                            span.span_id, span.source_ref.byte_start, span.source_ref.byte_end
+                        ))
+                    })?;
+                let full = String::from_utf8(slice.to_vec()).map_err(|e| {
+                    RuminexError::CorruptData(format!("span {} invalid utf8: {e}", span.span_id))
+                })?;
+                (full.clone(), Some(full))
+            } else {
+                (span.preview.clone(), None)
+            };
+
+            let related_ids = edge_neighbors
+                .get(&span.span_id)
+                .cloned()
+                .unwrap_or_default();
+            returned_span_ids.push(span.span_id.clone());
+            hits.push(RecallHit {
+                id: span.span_id.clone(),
+                tier: MemoryTier::Ingested,
+                kind: "chunk".to_string(),
+                score,
+                lexical_score: bm25,
+                vector_score: vec_sim,
+                confidence: score.clamp(0.0, 1.0),
+                title: span
+                    .section
+                    .clone()
+                    .unwrap_or_else(|| span.source_ref.key.clone()),
+                text,
+                facts: Vec::new(),
+                entities: Vec::new(),
+                evidence,
+                source_refs: vec![span.source_ref],
+                metadata: span.metadata,
+                stale: false,
+                related_ids,
+            });
+        }
+
+        let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
+        if is_blended {
+            let mut merged = blended_derived_hits;
+            merged.extend(hits);
+            merged.sort_by(|a, b| {
+                b.score
+                    .total_cmp(&a.score)
+                    .then_with(|| match (a.tier, b.tier) {
+                        (MemoryTier::Derived, MemoryTier::Ingested) => std::cmp::Ordering::Less,
+                        (MemoryTier::Ingested, MemoryTier::Derived) => std::cmp::Ordering::Greater,
+                        _ => a.id.cmp(&b.id),
+                    })
+            });
+            merged.truncate(top_k);
+
+            let final_derived_ids: Vec<String> = merged
+                .iter()
+                .filter(|h| h.tier == MemoryTier::Derived)
+                .map(|h| h.id.clone())
+                .collect();
+            let final_core_ids: Vec<String> = merged
+                .iter()
+                .filter(|h| h.tier == MemoryTier::Ingested)
+                .map(|h| h.id.clone())
+                .collect();
+            let served_tier = merged
+                .first()
+                .map(|h| h.tier)
+                .unwrap_or(MemoryTier::Ingested);
+
+            let resp = RecallResponse {
+                query: options.query.clone(),
+                bucket: options.bucket.clone(),
+                epoch,
+                tier_policy: options.tier_policy,
+                served_tier,
+                escalated: false,
+                candidates_scanned: blended_t1_scanned + candidates_scanned,
+                candidates_pruned,
+                latency_ms,
+                hits: merged,
+            };
+
+            if !is_replay {
+                let _ = self.catalog.record_blended_recall_telemetry(
+                    &options.bucket,
+                    epoch,
+                    &options.query,
+                    &final_derived_ids,
+                    &blended_active_t1_ids,
+                    &final_core_ids,
+                    blended_t1_scanned + candidates_scanned,
+                    candidates_pruned,
+                    latency_ms,
+                );
+                if options.log_replay {
+                    let _ = self.log_query_trace(&options, &resp);
+                }
+            }
+            return Ok(resp);
+        }
+
+        let resp = RecallResponse {
+            query: options.query.clone(),
+            bucket: options.bucket.clone(),
+            epoch,
+            tier_policy: options.tier_policy,
+            served_tier: MemoryTier::Ingested,
+            escalated,
+            candidates_scanned,
+            candidates_pruned,
+            latency_ms,
+            hits,
+        };
+
+        if !is_replay {
+            let _ = self.catalog.record_tier2_recall_telemetry(
+                &options.bucket,
+                epoch,
+                escalated,
+                &options.query,
+                &returned_span_ids,
+                &missed_tier1_ids,
+                candidates_scanned,
+                candidates_pruned,
+                latency_ms,
+            );
+            if options.log_replay {
+                let _ = self.log_query_trace(&options, &resp);
+            }
+        }
+
+        Ok(resp)
+    }
+
+    // -----------------------------------------------------------------------
+    // Schema-on-Read (Late Binding)
+    // -----------------------------------------------------------------------
+
+    pub fn register_schema(&self, reg: SchemaRegistration) -> Result<SchemaDefinition> {
+        validate_bucket(&reg.bucket)?;
+        if reg.name.trim().is_empty() || reg.version.trim().is_empty() {
+            return Err(RuminexError::InvalidInput(
+                "schema name and version must be non-empty".to_string(),
+            ));
+        }
+        validate_schema_fields(&reg.fields)?;
+
+        let _guard = self.write_lock.lock();
+        let schema_hash = compute_schema_hash(&reg.name, &reg.version, &reg.fields)?;
+        let def = SchemaDefinition {
+            bucket: reg.bucket,
+            name: reg.name,
+            version: reg.version,
+            schema_hash,
+            fields: reg.fields,
+            description: reg.description,
+            created_at_ms: Utc::now().timestamp_millis(),
+        };
+        self.catalog.put_schema(&def)?;
+        Ok(def)
+    }
+
+    pub fn get_schema(
+        &self,
+        bucket: &str,
+        name: &str,
+        version: &str,
+    ) -> Result<SchemaDefinition> {
+        validate_bucket(bucket)?;
+        self.catalog.get_schema(bucket, name, version)
+    }
+
+    /// Executes schema-on-read projection/validation over immutable spans at query time,
+    /// caching per `(version_hash, schema_version_hash)` without re-ingesting Tier 2 data.
+    pub fn query_with_schema(&self, opts: SchemaQueryOptions) -> Result<SchemaQueryResult> {
+        let start = Instant::now();
+        validate_bucket(&opts.bucket)?;
+
+        let schema = self
+            .catalog
+            .get_schema(&opts.bucket, &opts.schema_name, &opts.schema_version)?;
+
+        // Retrieve candidate Tier 2 spans (bypassing Tier 1 summaries so projections ground on raw spans)
+        let recall = self.recall(RecallOptions {
+            query: opts.query.clone(),
+            bucket: opts.bucket.clone(),
+            filters: opts.filters.clone(),
+            tier_policy: TierPolicy::IngestedOnly,
+            min_confidence: 0.0,
+            top_k: opts.top_k.max(1),
+            exact: false,
+            hydrate_evidence: false,
+            log_replay: false,
+            at_epoch: None,
+        })?;
+
+        // Group candidate hits by (key, version_id) so cache entries are keyed by (version_hash, schema_hash)
+        let mut version_order: Vec<(String, String)> = Vec::new();
+        let mut hit_scores: HashMap<String, f32> = HashMap::new();
+        let mut matched_span_ids_by_ver: HashMap<(String, String), HashSet<String>> =
+            HashMap::new();
+
+        for hit in &recall.hits {
+            if let Some(sr) = hit.source_refs.first() {
+                let vk = (sr.key.clone(), sr.version_id.clone());
+                if !matched_span_ids_by_ver.contains_key(&vk) {
+                    version_order.push(vk.clone());
+                }
+                matched_span_ids_by_ver
+                    .entry(vk)
+                    .or_default()
+                    .insert(sr.span_id.clone());
+                hit_scores.insert(sr.span_id.clone(), hit.score);
+            }
+        }
+
+        let mut cache_hits = 0usize;
+        let mut cache_misses = 0usize;
+        let mut rows: Vec<ProjectedRow> = Vec::new();
+
+        for (key, version_id) in version_order {
+            let ver_rec = self
+                .catalog
+                .get_version_record(&opts.bucket, &key, &version_id)?;
+            let version_hash = ver_rec.manifest_hash.clone();
+            let matched_ids = &matched_span_ids_by_ver[&(key.clone(), version_id.clone())];
+
+            let cached_rows = if let Some(cached) = self.catalog.get_cached_projection(
+                &opts.bucket,
+                &version_hash,
+                &schema.schema_hash,
+            )? {
+                cache_hits += 1;
+                cached
+                    .rows
+                    .into_iter()
+                    .map(|mut r| {
+                        r.cache_hit = true;
+                        r
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                cache_misses += 1;
+                let spans = self
+                    .catalog
+                    .get_version_spans(&opts.bucket, &key, &version_id)?;
+                let (_, raw_bytes) =
+                    self.get_object(&opts.bucket, &key, Some(&version_id))?;
+
+                let mut projected_for_ver = Vec::with_capacity(spans.len());
+                for sp in spans {
+                    let slice = raw_bytes
+                        .get(sp.source_ref.byte_start..sp.source_ref.byte_end)
+                        .unwrap_or(&[]);
+                    let text = String::from_utf8_lossy(slice);
+                    let (fields, valid, validation_errors) = project_span_text(&text, &schema);
+                    projected_for_ver.push(ProjectedRow {
+                        key: key.clone(),
+                        version_id: version_id.clone(),
+                        version_hash: version_hash.clone(),
+                        span_id: sp.span_id.clone(),
+                        score: 0.0,
+                        fields,
+                        valid,
+                        validation_errors,
+                        source_ref: sp.source_ref,
+                        cache_hit: false,
+                    });
+                }
+
+                let cached = CachedProjection {
+                    bucket: opts.bucket.clone(),
+                    key: key.clone(),
+                    version_id: version_id.clone(),
+                    version_hash: version_hash.clone(),
+                    schema_name: schema.name.clone(),
+                    schema_version: schema.version.clone(),
+                    schema_hash: schema.schema_hash.clone(),
+                    rows: projected_for_ver.clone(),
+                    cached_at_ms: Utc::now().timestamp_millis(),
+                };
+                self.catalog.put_cached_projection(&cached)?;
+                projected_for_ver
+            };
+
+            for mut row in cached_rows {
+                if !matched_ids.contains(&row.span_id) {
+                    continue;
+                }
+                row.score = hit_scores.get(&row.span_id).copied().unwrap_or(0.0);
+                if opts.strict && !row.valid {
+                    continue;
+                }
+                rows.push(row);
+            }
+        }
+
+        rows.sort_by(|a, b| {
+            b.score
+                .total_cmp(&a.score)
+                .then_with(|| a.span_id.cmp(&b.span_id))
+        });
+        rows.truncate(opts.top_k.max(1));
+
+        Ok(SchemaQueryResult {
+            query: opts.query,
+            bucket: opts.bucket,
+            schema_name: schema.name,
+            schema_version: schema.version,
+            schema_hash: schema.schema_hash,
+            strict: opts.strict,
+            cache_hits,
+            cache_misses,
+            latency_ms: start.elapsed().as_secs_f64() * 1000.0,
+            rows,
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Background AI Rumination Passes
+    // -----------------------------------------------------------------------
+
+    pub fn ruminate(&self, options: RuminationOptions) -> Result<RuminationRun> {
+        validate_bucket(&options.bucket)?;
+        let _guard = self.write_lock.lock();
+
+        let meta = self.catalog.meta()?;
+        let parent_epoch = meta.current_epoch;
+        let new_epoch = parent_epoch + 1;
+        let now_ms = Utc::now().timestamp_millis();
+
+        let mut new_memories: Vec<Tier1Memory> = Vec::new();
+        let mut updated_memories: Vec<Tier1Memory> = Vec::new();
+        let mut new_edges: Vec<GraphEdge> = Vec::new();
+        let mut routing_clusters: Vec<RoutingCluster> = Vec::new();
+        let mut reembedded_count = 0usize;
+
+        let existing_t1 = self.catalog.list_tier1_memories(&options.bucket)?;
+
+        match options.mode {
+            RuminationMode::ConsolidateAndPrune => {
+                // 1. Identify spans already covered by an active, non-stale, non-retired Tier 1 memory
+                let mut covered_spans: HashSet<String> = HashSet::new();
+                for mem in &existing_t1 {
+                    if !mem.retired && !mem.stale {
+                        for sr in &mem.source_refs {
+                            covered_spans.insert(sr.span_id.clone());
+                        }
+                    }
+                }
+
+                // 2. Group repeated Tier 2 hit candidates via co-occurrence
+                let hit_stats = self.catalog.list_span_hit_stats(&options.bucket)?;
+                let groups = group_hot_spans(
+                    &hit_stats,
+                    options.min_hits_to_consolidate.max(1),
+                    options.max_candidates.max(1),
+                );
+
+                let latest_versions = self.catalog.list_latest_version_ids(&options.bucket)?;
+                self.ensure_vector_store(&options.bucket)?;
+
+                // Pre-load active Core chunk embeddings from mmap for nearest-neighbor expansion
+                let emb_arc = self.current_embedder();
+                let emb_dim = emb_arc.dim();
+                let active_core_spans: Vec<SpanRecord> = self
+                    .catalog
+                    .list_bucket_spans(&options.bucket)?
+                    .into_iter()
+                    .filter(|s| latest_versions.contains(&s.source_ref.version_id))
+                    .collect();
+                let mut active_span_vecs: Vec<(SpanRecord, Vec<f32>)> =
+                    Vec::with_capacity(active_core_spans.len());
+                let mut span_vec_by_id: HashMap<String, Vec<f32>> =
+                    HashMap::with_capacity(active_core_spans.len());
+                {
+                    let vecs_guard = self.vectors.read();
+                    if let Some(vs) = vecs_guard.get(&options.bucket) {
+                        for sp in active_core_spans {
+                            let vec = if let Some(slot) = sp.vector_slot {
+                                vs.get_vector(slot).unwrap_or_else(|_| vec![0.0; emb_dim])
+                            } else {
+                                vec![0.0; emb_dim]
+                            };
+                            span_vec_by_id.insert(sp.span_id.clone(), vec.clone());
+                            active_span_vecs.push((sp, vec));
+                        }
+                    }
+                }
+
+                for group in groups {
+                    let mut group_spans = Vec::new();
+                    let mut group_queries = Vec::new();
+                    let mut total_hits = 0u64;
+
+                    for st in &group {
+                        if covered_spans.contains(&st.span_id) {
+                            continue;
+                        }
+                        if let Some(sp) = self.catalog.get_span(&options.bucket, &st.span_id)? {
+                            if latest_versions.contains(&sp.source_ref.version_id) {
+                                group_spans.push(sp);
+                                total_hits += st.hit_count;
+                                for q in &st.recent_queries {
+                                    if !group_queries.contains(q) {
+                                        group_queries.push(q.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if group_spans.is_empty() {
+                        continue;
+                    }
+
+                    // Compute normalized centroid of the demanded hot chunk(s)
+                    let mut group_centroid = vec![0.0f32; emb_dim];
+                    let mut centroid_n = 0usize;
+                    for sp in &group_spans {
+                        if let Some(v) = span_vec_by_id.get(&sp.span_id) {
+                            if v.len() == emb_dim {
+                                for (c, &x) in group_centroid.iter_mut().zip(v.iter()) {
+                                    *c += x;
+                                }
+                                centroid_n += 1;
+                            }
+                        }
+                    }
+                    if centroid_n > 0 {
+                        l2_normalize(&mut group_centroid);
+                    }
+
+                    // Demand + Nearest-Neighbor expansion: pull semantically similar uncovered Core chunks
+                    // (cosine >= 0.35) into the Distill group alongside the demanded hot chunk(s).
+                    if group_spans.len() < 4 && centroid_n > 0 {
+                        let existing_ids: HashSet<String> =
+                            group_spans.iter().map(|s| s.span_id.clone()).collect();
+                        let mut neighbors: Vec<(f32, &SpanRecord)> = active_span_vecs
+                            .iter()
+                            .filter(|(sp, _)| {
+                                !covered_spans.contains(&sp.span_id)
+                                    && !existing_ids.contains(&sp.span_id)
+                            })
+                            .filter_map(|(sp, v)| {
+                                let sim = cosine_similarity(&group_centroid, v);
+                                if sim >= 0.35 {
+                                    Some((sim, sp))
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        neighbors.sort_by(|a, b| {
+                            b.0.total_cmp(&a.0)
+                                .then_with(|| a.1.span_id.cmp(&b.1.span_id))
+                        });
+                        let slots_left = 4usize.saturating_sub(group_spans.len());
+                        for (_, nb_sp) in neighbors.into_iter().take(slots_left) {
+                            group_spans.push(nb_sp.clone());
+                        }
+                    }
+
+                    // Hydrate exact ground-truth texts from CAS
+                    let mut texts = Vec::with_capacity(group_spans.len());
+                    let mut source_refs = Vec::with_capacity(group_spans.len());
+                    for sp in &group_spans {
+                        let txt = self
+                            .hydrate_source_ref(&sp.source_ref)
+                            .unwrap_or_else(|_| sp.preview.clone());
+                        texts.push(txt);
+                        source_refs.push(sp.source_ref.clone());
+                    }
+
+                    let (ext_cfg, _) = self
+                        .effective_extractor_config()
+                        .unwrap_or_else(|_| (ExtractorConfig::default(), "default".to_string()));
+                    let extractor = build_knowledge_extractor(&ext_cfg)?;
+                    let keys_list: Vec<String> =
+                        source_refs.iter().map(|sr| sr.key.clone()).collect();
+
+                    // Select top-10 most semantically relevant existing Derived statements for AI linking/superseding
+                    let mut scored_existing: Vec<(f32, &Tier1Memory)> = existing_t1
+                        .iter()
+                        .chain(new_memories.iter())
+                        .filter(|m| !m.retired)
+                        .map(|m| {
+                            let sim = if centroid_n > 0 && m.embedding.len() == emb_dim {
+                                cosine_similarity(&group_centroid, &m.embedding)
+                            } else {
+                                0.0
+                            };
+                            (sim, m)
+                        })
+                        .collect();
+                    scored_existing.sort_by(|a, b| {
+                        b.0.total_cmp(&a.0)
+                            .then_with(|| a.1.memory_id.cmp(&b.1.memory_id))
+                    });
+                    let existing_context: Vec<(String, String, String)> = scored_existing
+                        .into_iter()
+                        .take(10)
+                        .map(|(_, m)| (m.memory_id.clone(), m.title.clone(), m.text.clone()))
+                        .collect();
+                    let extracted_stmts = extractor.extract_statements(
+                        &group_queries,
+                        &texts,
+                        &keys_list,
+                        &existing_context,
+                    )?;
+
+                    let recent_q_str = group_queries
+                        .iter()
+                        .rev()
+                        .take(3)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+
+                    // Mark all hot spans in this group as distilled
+                    for sr in &source_refs {
+                        covered_spans.insert(sr.span_id.clone());
+                    }
+
+                    for stmt_cand in extracted_stmts {
+                        // Resolve the exact Core span(s) grounding this specific Atomic Statement
+                        let mut stmt_spans: Vec<&SpanRecord> = stmt_cand
+                            .source_indices
+                            .iter()
+                            .filter_map(|&idx| group_spans.get(idx))
+                            .collect();
+                        if stmt_spans.is_empty() {
+                            stmt_spans = group_spans.iter().collect();
+                        }
+                        let stmt_refs: Vec<SourceRef> =
+                            stmt_spans.iter().map(|sp| sp.source_ref.clone()).collect();
+                        let stmt_hash = canonical_statement_hash(&stmt_cand.statement);
+
+                        let embed_input = format!(
+                            "{} {} {}",
+                            stmt_cand.title, stmt_cand.statement, recent_q_str
+                        );
+                        let mut embedding = emb_arc.embed(&embed_input)?;
+
+                        // Blend with its grounded Core span embedding(s)
+                        {
+                            let vecs_guard = self.vectors.read();
+                            if let Some(vs) = vecs_guard.get(&options.bucket) {
+                                let mut avg_span_vec = vec![0.0f32; emb_dim];
+                                let mut n = 0usize;
+                                for sp in &stmt_spans {
+                                    if let Some(slot) = sp.vector_slot {
+                                        if let Ok(sv) = vs.get_vector(slot) {
+                                            for (a, b) in avg_span_vec.iter_mut().zip(sv.iter()) {
+                                                *a += *b;
+                                            }
+                                            n += 1;
+                                        }
+                                    }
+                                }
+                                if n > 0 {
+                                    l2_normalize(&mut avg_span_vec);
+                                    for (e, s) in embedding.iter_mut().zip(avg_span_vec.iter()) {
+                                        *e = 0.65 * *e + 0.35 * *s;
+                                    }
+                                    l2_normalize(&mut embedding);
+                                }
+                            }
+                        }
+
+                        // Deduplication & Reinforcement: if an active non-stale statement already matches
+                        // canonically (same statement_hash, cosine >= 0.90, or near-identical paraphrase with
+                        // identical numeric values), reinforce it instead of duplicating or falsely superseding!
+                        let numbers_match = |a: &str, b: &str| -> bool {
+                            let nums_a: HashSet<String> = tokenize(a)
+                                .into_iter()
+                                .filter(|t| t.chars().any(|c| c.is_ascii_digit()))
+                                .collect();
+                            let nums_b: HashSet<String> = tokenize(b)
+                                .into_iter()
+                                .filter(|t| t.chars().any(|c| c.is_ascii_digit()))
+                                .collect();
+                            nums_a == nums_b
+                        };
+                        let token_overlap_ratio = |a: &str, b: &str| -> f32 {
+                            let ta: HashSet<String> = tokenize(a).into_iter().collect();
+                            let tb: HashSet<String> = tokenize(b).into_iter().collect();
+                            let inter = ta.intersection(&tb).count();
+                            let denom = ta.len().min(tb.len()).max(1);
+                            inter as f32 / denom as f32
+                        };
+
+                        let dup_existing_idx = existing_t1.iter().position(|m| {
+                            !m.retired
+                                && !m.stale
+                                && (m.statement_hash == stmt_hash
+                                    || (numbers_match(&m.text, &stmt_cand.statement)
+                                        && (token_overlap_ratio(&m.text, &stmt_cand.statement) >= 0.78
+                                            || (!m.embedding.is_empty()
+                                                && cosine_similarity(&m.embedding, &embedding) >= 0.90))))
+                        });
+                        if let Some(idx) = dup_existing_idx {
+                            let target_id = existing_t1[idx].memory_id.clone();
+                            let existing_ref = if let Some(u) =
+                                updated_memories.iter_mut().find(|u| u.memory_id == target_id)
+                            {
+                                u
+                            } else {
+                                updated_memories.push(existing_t1[idx].clone());
+                                updated_memories.last_mut().unwrap()
+                            };
+                            existing_ref.reinforcement_count =
+                                existing_ref.reinforcement_count.max(1) + 1;
+                            existing_ref.confidence = (existing_ref.confidence + 0.03).min(0.98);
+                            existing_ref.vitality = (existing_ref.vitality + 0.15).min(1.0);
+                            for sr in &stmt_refs {
+                                if !existing_ref
+                                    .source_refs
+                                    .iter()
+                                    .any(|r| r.span_id == sr.span_id)
+                                {
+                                    existing_ref.source_refs.push(sr.clone());
+                                    let edge_id = format!(
+                                        "ed_drv_{}",
+                                        &blake3::hash(
+                                            format!(
+                                                "{}\0{}\0{}",
+                                                options.bucket, target_id, sr.span_id
+                                            )
+                                            .as_bytes()
+                                        )
+                                        .to_hex()[..20]
+                                    );
+                                    new_edges.push(GraphEdge {
+                                        edge_id,
+                                        bucket: options.bucket.clone(),
+                                        kind: EdgeKind::DerivedFrom,
+                                        from_id: target_id.clone(),
+                                        to_id: sr.span_id.clone(),
+                                        weight: 1.0,
+                                        epoch: new_epoch,
+                                        created_at_ms: now_ms,
+                                        metadata: {
+                                            let mut m = Metadata::new();
+                                            m.insert("key".to_string(), sr.key.clone());
+                                            m.insert(
+                                                "version_id".to_string(),
+                                                sr.version_id.clone(),
+                                            );
+                                            m
+                                        },
+                                    });
+                                }
+                            }
+                            continue;
+                        }
+
+                        // Skip duplicate within the same Distill pass
+                        if new_memories.iter().any(|m| {
+                            m.statement_hash == stmt_hash
+                                || (numbers_match(&m.text, &stmt_cand.statement)
+                                    && (token_overlap_ratio(&m.text, &stmt_cand.statement) >= 0.78
+                                        || cosine_similarity(&m.embedding, &embedding) >= 0.90))
+                        }) {
+                            continue;
+                        }
+
+                        let confidence =
+                            (0.86 + 0.02 * (total_hits.min(5) as f32)).min(0.96);
+                        let memory_id =
+                            format!("mem_{}", &Uuid::now_v7().simple().to_string()[..24]);
+                        let owned_spans: Vec<SpanRecord> =
+                            stmt_spans.iter().map(|s| (*s).clone()).collect();
+                        let common_meta = intersect_metadata(&owned_spans);
+                        let mut cluster_tags: Vec<String> = stmt_cand.topics;
+                        for sp in &stmt_spans {
+                            if let Some(ref sec) = sp.section {
+                                if !cluster_tags.contains(sec) {
+                                    cluster_tags.push(sec.clone());
+                                }
+                            }
+                        }
+                        for q in group_queries.iter().rev().take(3) {
+                            if !q.trim().is_empty() && !cluster_tags.contains(q) {
+                                cluster_tags.push(q.clone());
+                            }
+                        }
+
+                        for sr in &stmt_refs {
+                            let edge_id = format!(
+                                "ed_drv_{}",
+                                &blake3::hash(
+                                    format!("{}\0{memory_id}\0{}", options.bucket, sr.span_id)
+                                        .as_bytes()
+                                )
+                                .to_hex()[..20]
+                            );
+                            new_edges.push(GraphEdge {
+                                edge_id,
+                                bucket: options.bucket.clone(),
+                                kind: EdgeKind::DerivedFrom,
+                                from_id: memory_id.clone(),
+                                to_id: sr.span_id.clone(),
+                                weight: 1.0,
+                                epoch: new_epoch,
+                                created_at_ms: now_ms,
+                                metadata: {
+                                    let mut m = Metadata::new();
+                                    m.insert("key".to_string(), sr.key.clone());
+                                    m.insert("version_id".to_string(), sr.version_id.clone());
+                                    m
+                                },
+                            });
+                        }
+
+                        // Wire AI-identified semantic SUPERSEDES (marks older conflicting statement stale!)
+                        for sup_id in &stmt_cand.supersedes_ids {
+                            if let Some(old_m) = existing_t1.iter().find(|m| m.memory_id == *sup_id && !m.retired) {
+                                let target_ref = if let Some(u) = updated_memories.iter_mut().find(|u| u.memory_id == *sup_id) {
+                                    u
+                                } else {
+                                    updated_memories.push(old_m.clone());
+                                    updated_memories.last_mut().unwrap()
+                                };
+                                if !target_ref.stale {
+                                    target_ref.stale = true;
+                                    target_ref.stale_epoch = Some(new_epoch);
+                                    target_ref.stale_reason = Some(format!("superseded by {memory_id}"));
+                                    target_ref.vitality = compute_vitality(
+                                        target_ref.hit_count,
+                                        target_ref.miss_streak,
+                                        true,
+                                        target_ref.retired,
+                                    );
+                                }
+                                let sup_edge_id = format!(
+                                    "ed_sup_{}",
+                                    &blake3::hash(
+                                        format!("{}\0{memory_id}\0{sup_id}", options.bucket).as_bytes()
+                                    )
+                                    .to_hex()[..20]
+                                );
+                                new_edges.push(GraphEdge {
+                                    edge_id: sup_edge_id,
+                                    bucket: options.bucket.clone(),
+                                    kind: EdgeKind::Supersedes,
+                                    from_id: memory_id.clone(),
+                                    to_id: sup_id.clone(),
+                                    weight: 1.0,
+                                    epoch: new_epoch,
+                                    created_at_ms: now_ms,
+                                    metadata: {
+                                        let mut m = Metadata::new();
+                                        m.insert("reason".to_string(), "ai_supersedes".to_string());
+                                        m
+                                    },
+                                });
+                            }
+                        }
+
+                        // Wire AI-identified semantic RELATES_TO edges
+                        for rel_id in &stmt_cand.relates_to_ids {
+                            if rel_id != &memory_id {
+                                let (a_id, b_id) = if memory_id.as_str() <= rel_id.as_str() {
+                                    (&memory_id, rel_id)
+                                } else {
+                                    (rel_id, &memory_id)
+                                };
+                                let rel_edge_id = format!(
+                                    "ed_rel_{}",
+                                    &blake3::hash(format!("{}\0{a_id}\0{b_id}", options.bucket).as_bytes())
+                                        .to_hex()[..20]
+                                );
+                                new_edges.push(GraphEdge {
+                                    edge_id: rel_edge_id,
+                                    bucket: options.bucket.clone(),
+                                    kind: EdgeKind::RelatesTo,
+                                    from_id: a_id.clone(),
+                                    to_id: b_id.clone(),
+                                    weight: 0.90,
+                                    epoch: new_epoch,
+                                    created_at_ms: now_ms,
+                                    metadata: {
+                                        let mut m = Metadata::new();
+                                        m.insert("reason".to_string(), "ai_semantic_link".to_string());
+                                        m
+                                    },
+                                });
+                            }
+                        }
+
+                        new_memories.push(Tier1Memory {
+                            memory_id,
+                            bucket: options.bucket.clone(),
+                            kind: stmt_cand.kind,
+                            title: stmt_cand.title,
+                            text: stmt_cand.statement.clone(),
+                            facts: vec![stmt_cand.statement],
+                            entities: stmt_cand.entities,
+                            extractor: stmt_cand.extractor,
+                            statement_hash: stmt_hash,
+                            reinforcement_count: 1,
+                            vitality: 1.0,
+                            embedding,
+                            confidence,
+                            rumination_epoch: new_epoch,
+                            stale: false,
+                            stale_epoch: None,
+                            stale_reason: None,
+                            retired: false,
+                            retired_epoch: None,
+                            hit_count: 0,
+                            miss_streak: 0,
+                            created_at_ms: now_ms,
+                            last_hit_at_ms: None,
+                            source_refs: stmt_refs,
+                            metadata: common_meta,
+                            cluster_tags,
+                        });
+                    }
+                }
+
+                // 2b. Link Atomic Statements via SUPERSEDES / REFINED_BY and RELATES_TO
+                let all_t1_after: Vec<&Tier1Memory> = existing_t1
+                    .iter()
+                    .chain(new_memories.iter())
+                    .filter(|m| !m.retired)
+                    .collect();
+
+                // SUPERSEDES (new -> old) & REFINED_BY (old -> new) when new statements replace stale ones
+                for new_mem in &new_memories {
+                    let new_keys: HashSet<&str> =
+                        new_mem.source_refs.iter().map(|r| r.key.as_str()).collect();
+                    for old_mem in &existing_t1 {
+                        if old_mem.stale
+                            && old_mem
+                                .source_refs
+                                .iter()
+                                .any(|r| new_keys.contains(r.key.as_str()))
+                        {
+                            let ref_edge_id = format!(
+                                "ed_ref_{}",
+                                &blake3::hash(
+                                    format!(
+                                        "{}\0{}\0{}",
+                                        options.bucket, old_mem.memory_id, new_mem.memory_id
+                                    )
+                                    .as_bytes()
+                                )
+                                .to_hex()[..20]
+                            );
+                            new_edges.push(GraphEdge {
+                                edge_id: ref_edge_id,
+                                bucket: options.bucket.clone(),
+                                kind: EdgeKind::RefinedBy,
+                                from_id: old_mem.memory_id.clone(),
+                                to_id: new_mem.memory_id.clone(),
+                                weight: 1.0,
+                                epoch: new_epoch,
+                                created_at_ms: now_ms,
+                                metadata: Metadata::new(),
+                            });
+                            let sup_edge_id = format!(
+                                "ed_sup_{}",
+                                &blake3::hash(
+                                    format!(
+                                        "{}\0{}\0{}",
+                                        options.bucket, new_mem.memory_id, old_mem.memory_id
+                                    )
+                                    .as_bytes()
+                                )
+                                .to_hex()[..20]
+                            );
+                            new_edges.push(GraphEdge {
+                                edge_id: sup_edge_id,
+                                bucket: options.bucket.clone(),
+                                kind: EdgeKind::Supersedes,
+                                from_id: new_mem.memory_id.clone(),
+                                to_id: old_mem.memory_id.clone(),
+                                weight: 1.0,
+                                epoch: new_epoch,
+                                created_at_ms: now_ms,
+                                metadata: Metadata::new(),
+                            });
+                        }
+                    }
+                }
+
+                // RELATES_TO: connect active Tier 1 memories sharing domain/key or strong semantic affinity
+                for i in 0..all_t1_after.len() {
+                    for j in (i + 1)..all_t1_after.len() {
+                        let a = all_t1_after[i];
+                        let b = all_t1_after[j];
+                        if a.stale || b.stale {
+                            continue;
+                        }
+                        let a_keys: HashSet<&str> =
+                            a.source_refs.iter().map(|r| r.key.as_str()).collect();
+                        let shares_key = b
+                            .source_refs
+                            .iter()
+                            .any(|r| a_keys.contains(r.key.as_str()));
+                        let shares_domain = a
+                            .metadata
+                            .get("domain")
+                            .zip(b.metadata.get("domain"))
+                            .map(|(da, db)| da == db)
+                            .unwrap_or(false);
+                        let a_ents: HashSet<String> = a
+                            .entities
+                            .iter()
+                            .map(|e| e.to_ascii_lowercase())
+                            .collect();
+                        let shared_entity = b
+                            .entities
+                            .iter()
+                            .find(|e| a_ents.contains(&e.to_ascii_lowercase()))
+                            .cloned();
+                        let sim = cosine_similarity(&a.embedding, &b.embedding).max(0.0);
+
+                        if shares_key || shares_domain || shared_entity.is_some() || sim >= 0.22 {
+                            let (from_id, to_id) = if a.memory_id <= b.memory_id {
+                                (&a.memory_id, &b.memory_id)
+                            } else {
+                                (&b.memory_id, &a.memory_id)
+                            };
+                            let edge_id = format!(
+                                "ed_rel_{}",
+                                &blake3::hash(
+                                    format!("{}\0{from_id}\0{to_id}", options.bucket).as_bytes()
+                                )
+                                .to_hex()[..20]
+                            );
+                            if new_edges.iter().any(|e| e.edge_id == edge_id) {
+                                continue;
+                            }
+                            let weight = (sim
+                                + if shares_key { 0.4 } else { 0.0 }
+                                + if shared_entity.is_some() { 0.3 } else { 0.0 }
+                                + if shares_domain { 0.25 } else { 0.0 })
+                            .min(1.0);
+                            let mut em = Metadata::new();
+                            if let Some(ent) = shared_entity {
+                                em.insert("reason".to_string(), format!("shared_entity:{ent}"));
+                            } else if shares_key {
+                                em.insert("reason".to_string(), "shared_source".to_string());
+                            } else if shares_domain {
+                                em.insert("reason".to_string(), "shared_domain".to_string());
+                            } else {
+                                em.insert("reason".to_string(), "semantic_affinity".to_string());
+                            }
+                            new_edges.push(GraphEdge {
+                                edge_id,
+                                bucket: options.bucket.clone(),
+                                kind: EdgeKind::RelatesTo,
+                                from_id: from_id.clone(),
+                                to_id: to_id.clone(),
+                                weight,
+                                epoch: new_epoch,
+                                created_at_ms: now_ms,
+                                metadata: em,
+                            });
+                        }
+                    }
+                }
+
+                // 3. Build epoch-scoped routing clusters for candidate pruning
+                let active_spans: Vec<SpanRecord> = self
+                    .catalog
+                    .list_bucket_spans(&options.bucket)?
+                    .into_iter()
+                    .filter(|s| latest_versions.contains(&s.source_ref.version_id))
+                    .collect();
+                let emb_arc = self.current_embedder();
+                let emb_dim = emb_arc.dim();
+                let mut spans_with_vecs = Vec::with_capacity(active_spans.len());
+                {
+                    let vecs_guard = self.vectors.read();
+                    if let Some(vs) = vecs_guard.get(&options.bucket) {
+                        for sp in active_spans {
+                            let vec = if let Some(slot) = sp.vector_slot {
+                                vs.get_vector(slot).unwrap_or_else(|_| vec![0.0; emb_dim])
+                            } else {
+                                vec![0.0; emb_dim]
+                            };
+                            spans_with_vecs.push((sp, vec));
+                        }
+                    }
+                }
+                routing_clusters = build_routing_clusters(
+                    &options.bucket,
+                    new_epoch,
+                    &spans_with_vecs,
+                    emb_arc.as_ref(),
+                )?;
+
+                // 4. Optionally shed stale or low-vitality / unpopular Derived leaves in the same pass
+                if options.retire_unused {
+                    let min_vit = self
+                        .catalog
+                        .get_distill_schedule()
+                        .map(|s| s.min_vitality)
+                        .unwrap_or(0.25);
+                    for mut mem in existing_t1 {
+                        let vit = compute_vitality(mem.hit_count, mem.miss_streak, mem.stale, mem.retired);
+                        if !mem.retired
+                            && (mem.stale
+                                || (mem.hit_count == 0
+                                    && mem.miss_streak >= options.retire_miss_threshold)
+                                || (mem.miss_streak >= options.retire_miss_threshold && vit < min_vit))
+                        {
+                            mem.retired = true;
+                            mem.retired_epoch = Some(new_epoch);
+                            mem.vitality = 0.0;
+                            updated_memories.push(mem);
+                        }
+                    }
+                }
+            }
+            RuminationMode::RetireStale => {
+                for mut mem in existing_t1 {
+                    if !mem.retired
+                        && (mem.stale
+                            || (mem.hit_count == 0
+                                && mem.miss_streak >= options.retire_miss_threshold))
+                    {
+                        mem.retired = true;
+                        mem.retired_epoch = Some(new_epoch);
+                        updated_memories.push(mem);
+                    }
+                }
+            }
+            RuminationMode::Reembed => {
+                let emb_arc = self.current_embedder();
+                // Re-embed all active Tier 1 memories
+                for mut mem in existing_t1 {
+                    if !mem.retired {
+                        mem.embedding = emb_arc.embed(&mem.text)?;
+                        updated_memories.push(mem);
+                        reembedded_count += 1;
+                    }
+                }
+                // Re-embed all active Tier 2 spans
+                let latest_versions = self.catalog.list_latest_version_ids(&options.bucket)?;
+                let active_spans: Vec<SpanRecord> = self
+                    .catalog
+                    .list_bucket_spans(&options.bucket)?
+                    .into_iter()
+                    .filter(|s| latest_versions.contains(&s.source_ref.version_id))
+                    .collect();
+
+                if !active_spans.is_empty() {
+                    let mut span_texts = Vec::with_capacity(active_spans.len());
+                    for sp in &active_spans {
+                        let txt = self
+                            .hydrate_source_ref(&sp.source_ref)
+                            .unwrap_or_else(|_| sp.preview.clone());
+                        span_texts.push(txt);
+                    }
+                    let text_refs: Vec<&str> = span_texts.iter().map(|s| s.as_str()).collect();
+                    let new_vecs = emb_arc.embed_batch(&text_refs)?;
+                    self.ensure_vector_store(&options.bucket)?;
+                    let new_slots = {
+                        let mut vecs_guard = self.vectors.write();
+                        let vs = vecs_guard.get_mut(&options.bucket).ok_or_else(|| {
+                            RuminexError::Internal("vector store missing".to_string())
+                        })?;
+                        vs.append_batch(&new_vecs)?
+                    };
+                    let updates: Vec<(String, u64)> = active_spans
+                        .iter()
+                        .zip(new_slots.into_iter())
+                        .map(|(sp, slot)| (sp.span_id.clone(), slot))
+                        .collect();
+                    reembedded_count += updates.len();
+                    self.catalog
+                        .update_span_vector_slots(&options.bucket, &updates)?;
+                }
+            }
+        }
+
+        let created_memory_ids: Vec<String> =
+            new_memories.iter().map(|m| m.memory_id.clone()).collect();
+        let retired_memory_ids: Vec<String> = updated_memories
+            .iter()
+            .filter(|m| m.retired)
+            .map(|m| m.memory_id.clone())
+            .collect();
+
+        let epoch_record = EpochRecord {
+            epoch: new_epoch,
+            parent_epoch,
+            bucket: options.bucket.clone(),
+            mode: options.mode.as_str().to_string(),
+            consolidated_memories: created_memory_ids.len(),
+            retired_memories: retired_memory_ids.len(),
+            clusters_updated: routing_clusters.len(),
+            reembedded_count,
+            created_at_ms: now_ms,
+        };
+
+        self.catalog.commit_rumination_epoch(
+            &epoch_record,
+            &new_memories,
+            &updated_memories,
+            &new_edges,
+            &routing_clusters,
+        )?;
+
+        Ok(RuminationRun {
+            epoch: new_epoch,
+            parent_epoch,
+            bucket: options.bucket,
+            mode: options.mode,
+            consolidated_memories: created_memory_ids.len(),
+            retired_memories: retired_memory_ids.len(),
+            clusters_updated: routing_clusters.len(),
+            reembedded_count,
+            created_memory_ids,
+            retired_memory_ids,
+            created_at_ms: now_ms,
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Deterministic Replay Suite & Epoch Diffs
+    // -----------------------------------------------------------------------
+
+    pub fn list_query_traces(
+        &self,
+        bucket: &str,
+        max_epoch: Option<u64>,
+    ) -> Result<Vec<QueryTrace>> {
+        validate_bucket(bucket)?;
+        self.catalog.list_query_traces(bucket, max_epoch)
+    }
+
+    /// Exports recorded query traces from `bucket` (or all buckets if None) to a JSONL replay suite file.
+    pub fn record_replay_suite(
+        &self,
+        bucket: Option<&str>,
+        suite_path: impl AsRef<Path>,
+    ) -> Result<usize> {
+        let buckets = match bucket {
+            Some(b) => {
+                validate_bucket(b)?;
+                vec![b.to_string()]
+            }
+            None => self.catalog.list_buckets()?,
+        };
+
+        let mut entries = Vec::new();
+        let mut seen = HashSet::new();
+        for b in buckets {
+            for tr in self.catalog.list_query_traces(&b, None)? {
+                let dedup_key = format!(
+                    "{}\0{}\0{:?}\0{}",
+                    tr.bucket,
+                    tr.query,
+                    tr.filters,
+                    tr.tier_policy.as_str()
+                );
+                if seen.insert(dedup_key) {
+                    entries.push(ReplaySuiteEntry {
+                        query: tr.query,
+                        bucket: tr.bucket,
+                        filters: tr.filters,
+                        tier_policy: tr.tier_policy,
+                        min_confidence: tr.min_confidence,
+                        top_k: tr.top_k,
+                        exact: tr.exact,
+                    });
+                }
+            }
+        }
+
+        if let Some(parent) = suite_path.as_ref().parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let mut file = fs::File::create(suite_path)?;
+        for entry in &entries {
+            let line = serde_json::to_string(entry)?;
+            writeln!(file, "{line}")?;
+        }
+        file.sync_all()?;
+        Ok(entries.len())
+    }
+
+    pub fn load_replay_suite(suite_path: impl AsRef<Path>) -> Result<Vec<ReplaySuiteEntry>> {
+        let file = fs::File::open(suite_path)?;
+        let reader = BufReader::new(file);
+        let mut entries = Vec::new();
+        for line in reader.lines() {
+            let line = line?;
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            entries.push(serde_json::from_str::<ReplaySuiteEntry>(trimmed)?);
+        }
+        Ok(entries)
+    }
+
+    pub fn replay_run(
+        &self,
+        entries: &[ReplaySuiteEntry],
+        epoch: u64,
+    ) -> Result<ReplayRunReport> {
+        let mut results = Vec::with_capacity(entries.len());
+        let mut latencies = Vec::with_capacity(entries.len());
+        let mut hits_positive = 0usize;
+        let mut tier1_served = 0usize;
+        let mut escalated_count = 0usize;
+        let mut total_pruned = 0usize;
+        let mut total_scanned = 0usize;
+
+        for entry in entries {
+            let resp = self.recall(RecallOptions {
+                query: entry.query.clone(),
+                bucket: entry.bucket.clone(),
+                filters: entry.filters.clone(),
+                tier_policy: entry.tier_policy,
+                min_confidence: entry.min_confidence,
+                top_k: entry.top_k,
+                exact: entry.exact,
+                hydrate_evidence: false,
+                log_replay: false,
+                at_epoch: Some(epoch),
+            })?;
+
+            if !resp.hits.is_empty() {
+                hits_positive += 1;
+            }
+            if resp.served_tier == MemoryTier::Derived && !resp.hits.is_empty() {
+                tier1_served += 1;
+            }
+            if resp.escalated {
+                escalated_count += 1;
+            }
+            total_pruned += resp.candidates_pruned;
+            total_scanned += resp.candidates_scanned;
+            latencies.push(resp.latency_ms);
+
+            let hit_ids: Vec<String> = resp.hits.iter().map(|h| h.id.clone()).collect();
+            let scores: Vec<f32> = resp.hits.iter().map(|h| h.score).collect();
+            let source_refs: Vec<SourceRef> = resp
+                .hits
+                .iter()
+                .flat_map(|h| h.source_refs.clone())
+                .collect();
+
+            results.push(ReplayQueryResult {
+                query: entry.query.clone(),
+                bucket: entry.bucket.clone(),
+                epoch,
+                served_tier: resp.served_tier,
+                escalated: resp.escalated,
+                hit_ids,
+                scores,
+                source_refs,
+                candidates_scanned: resp.candidates_scanned,
+                candidates_pruned: resp.candidates_pruned,
+                latency_ms: resp.latency_ms,
+            });
+        }
+
+        let n = entries.len();
+        let denom = n.max(1) as f64;
+
+        Ok(ReplayRunReport {
+            epoch,
+            total_queries: n,
+            hit_rate: hits_positive as f64 / denom,
+            tier1_hit_rate: tier1_served as f64 / denom,
+            escalation_rate: escalated_count as f64 / denom,
+            total_pruned_candidates: total_pruned,
+            total_scanned_candidates: total_scanned,
+            p50_latency_ms: percentile(&latencies, 0.50),
+            p95_latency_ms: percentile(&latencies, 0.95),
+            results,
+        })
+    }
+
+    /// Replays a query suite (or recorded replay traces if `suite` is None) against `baseline_epoch`
+    /// and `target_epoch`, returning deterministic before/after metrics, rank deltas, and citation checks.
+    pub fn replay_diff(
+        &self,
+        baseline_epoch: u64,
+        target_epoch: u64,
+        bucket: Option<&str>,
+        suite: Option<&[ReplaySuiteEntry]>,
+    ) -> Result<ReplayDiffReport> {
+        let entries: Vec<ReplaySuiteEntry> = match suite {
+            Some(s) => s.to_vec(),
+            None => self.build_suite_from_logs(bucket, baseline_epoch)?,
+        };
+
+        let base_run = self.replay_run(&entries, baseline_epoch)?;
+        let target_run = self.replay_run(&entries, target_epoch)?;
+
+        let mut query_diffs = Vec::with_capacity(entries.len());
+        let mut all_citations_preserved = true;
+
+        for (b, t) in base_run.results.iter().zip(target_run.results.iter()) {
+            let b_set: HashSet<&str> = b.hit_ids.iter().map(|s| s.as_str()).collect();
+            let t_set: HashSet<&str> = t.hit_ids.iter().map(|s| s.as_str()).collect();
+
+            let gained_ids: Vec<String> = t
+                .hit_ids
+                .iter()
+                .filter(|id| !b_set.contains(id.as_str()))
+                .cloned()
+                .collect();
+            let lost_ids: Vec<String> = b
+                .hit_ids
+                .iter()
+                .filter(|id| !t_set.contains(id.as_str()))
+                .cloned()
+                .collect();
+
+            // Rank deltas across union of hit IDs
+            let mut rank_deltas = Vec::new();
+            let mut union_ids: Vec<String> = Vec::new();
+            let mut seen_union = HashSet::new();
+            for id in t.hit_ids.iter().chain(b.hit_ids.iter()) {
+                if seen_union.insert(id.clone()) {
+                    union_ids.push(id.clone());
+                }
+            }
+            for id in union_ids {
+                let b_idx = b.hit_ids.iter().position(|x| x == &id);
+                let t_idx = t.hit_ids.iter().position(|x| x == &id);
+                let delta = match (b_idx, t_idx) {
+                    (Some(bi), Some(ti)) => (bi as i64) - (ti as i64), // positive = improved rank
+                    (None, Some(_)) => 1,
+                    (Some(_), None) => -1,
+                    (None, None) => 0,
+                };
+                rank_deltas.push(RankDelta {
+                    id,
+                    baseline_rank: b_idx.map(|i| i + 1),
+                    target_rank: t_idx.map(|i| i + 1),
+                    rank_delta: delta,
+                    baseline_score: b_idx.and_then(|i| b.scores.get(i).copied()),
+                    target_score: t_idx.and_then(|i| t.scores.get(i).copied()),
+                });
+            }
+
+            // Verify citation preservation: if baseline returned cited sources, target must still
+            // return valid CAS-resolvable SourceRefs overlapping with baseline sources (when non-empty).
+            let citations_preserved = if b.source_refs.is_empty() {
+                true
+            } else if t.source_refs.is_empty() {
+                false
+            } else {
+                let b_spans: HashSet<&str> =
+                    b.source_refs.iter().map(|r| r.span_id.as_str()).collect();
+                let overlaps = t
+                    .source_refs
+                    .iter()
+                    .any(|r| b_spans.contains(r.span_id.as_str()));
+                let first_hydrates = self.hydrate_source_ref(&t.source_refs[0]).is_ok();
+                overlaps && first_hydrates
+            };
+
+            if !citations_preserved {
+                all_citations_preserved = false;
+            }
+
+            query_diffs.push(ReplayQueryDiff {
+                query: b.query.clone(),
+                bucket: b.bucket.clone(),
+                baseline_tier: b.served_tier,
+                target_tier: t.served_tier,
+                baseline_escalated: b.escalated,
+                target_escalated: t.escalated,
+                gained_ids,
+                lost_ids,
+                rank_deltas,
+                citations_preserved,
+                baseline_source_refs: b.source_refs.clone(),
+                target_source_refs: t.source_refs.clone(),
+                baseline_pruned: b.candidates_pruned,
+                target_pruned: t.candidates_pruned,
+                baseline_latency_ms: b.latency_ms,
+                target_latency_ms: t.latency_ms,
+            });
+        }
+
+        Ok(ReplayDiffReport {
+            baseline_epoch,
+            target_epoch,
+            total_queries: entries.len(),
+            baseline_hit_rate: base_run.hit_rate,
+            target_hit_rate: target_run.hit_rate,
+            hit_rate_delta: target_run.hit_rate - base_run.hit_rate,
+            baseline_tier1_hit_rate: base_run.tier1_hit_rate,
+            target_tier1_hit_rate: target_run.tier1_hit_rate,
+            baseline_escalation_rate: base_run.escalation_rate,
+            target_escalation_rate: target_run.escalation_rate,
+            escalation_rate_delta: target_run.escalation_rate - base_run.escalation_rate,
+            baseline_pruned_candidates: base_run.total_pruned_candidates,
+            target_pruned_candidates: target_run.total_pruned_candidates,
+            pruned_candidates_delta: (target_run.total_pruned_candidates as i64)
+                - (base_run.total_pruned_candidates as i64),
+            baseline_p95_latency_ms: base_run.p95_latency_ms,
+            target_p95_latency_ms: target_run.p95_latency_ms,
+            all_citations_preserved,
+            query_diffs,
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Stats & Integrity Verification
+    // -----------------------------------------------------------------------
+
+    pub fn stats(&self) -> Result<StoreStats> {
+        let meta = self.catalog.meta()?;
+        let counts = self.catalog.counts()?;
+        let (pack_segment_count, pack_bytes_on_disk) = self.cas.read().segment_stats()?;
+        let catalog_bytes_on_disk = self.catalog.file_size_bytes()?;
+
+        let emb_info = self.embedder_info();
+        Ok(StoreStats {
+            store_id: meta.store_id,
+            format_version: meta.format_version,
+            current_epoch: meta.current_epoch,
+            embedder_name: emb_info.name,
+            embedding_dim: emb_info.dim,
+            bucket_count: counts.bucket_count,
+            object_count: counts.object_count,
+            version_count: counts.version_count,
+            span_count: counts.span_count,
+            tier1_active_count: counts.tier1_active_count,
+            tier1_stale_count: counts.tier1_stale_count,
+            tier1_retired_count: counts.tier1_retired_count,
+            pending_index_count: counts.pending_index_count,
+            candidate_queue_depth: counts.candidate_queue_depth,
+            total_recalls: counts.total_recalls,
+            tier1_hits: counts.tier1_hits,
+            tier2_hits: counts.tier2_hits,
+            escalations: counts.escalations,
+            total_pruned_candidates: counts.total_pruned_candidates,
+            total_scanned_candidates: counts.total_scanned_candidates,
+            tier1_bytes: counts.tier1_bytes,
+            tier2_bytes: counts.tier2_bytes.max(pack_bytes_on_disk),
+            tier1_avg_latency_ms: counts.tier1_avg_latency_ms,
+            tier2_avg_latency_ms: counts.tier2_avg_latency_ms,
+            unique_chunk_count: counts.unique_chunk_count,
+            pack_segment_count,
+            pack_bytes_on_disk,
+            catalog_bytes_on_disk,
+        })
+    }
+
+    pub fn verify(&self) -> Result<VerifyReport> {
+        let cas_summary = self.cas.read().verify_all_segments()?;
+        let (manifests_verified, versions_checked, mut cat_errors) = self
+            .catalog
+            .verify_manifests_and_refs(&cas_summary.verified_locations)?;
+
+        let mut errors = cas_summary.errors;
+        errors.append(&mut cat_errors);
+
+        Ok(VerifyReport {
+            ok: errors.is_empty(),
+            segments_checked: cas_summary.segments_checked,
+            chunks_verified: cas_summary.chunks_verified,
+            manifests_verified,
+            versions_checked,
+            bytes_verified: cas_summary.bytes_verified,
+            errors,
+        })
+    }
+
+    // -----------------------------------------------------------------------
+    // Internal Helpers
+    // -----------------------------------------------------------------------
+
+    fn build_related_index(&self, bucket: &str) -> Result<HashMap<String, Vec<String>>> {
+        let edges = self.catalog.list_bucket_edges(bucket)?;
+        let mut map: HashMap<String, Vec<String>> = HashMap::new();
+        for e in edges {
+            if matches!(
+                e.kind,
+                EdgeKind::RelatesTo | EdgeKind::CoOccursInQuery | EdgeKind::RefinedBy
+            ) {
+                let a = map.entry(e.from_id.clone()).or_default();
+                if a.len() < 5 && !a.contains(&e.to_id) {
+                    a.push(e.to_id.clone());
+                }
+                let b = map.entry(e.to_id.clone()).or_default();
+                if b.len() < 5 && !b.contains(&e.from_id) {
+                    b.push(e.from_id.clone());
+                }
+            }
+        }
+        Ok(map)
+    }
+
+    fn log_query_trace(&self, options: &RecallOptions, resp: &RecallResponse) -> Result<()> {
+        let trace = QueryTrace {
+            trace_id: format!("tr_{}", &Uuid::now_v7().simple().to_string()[..24]),
+            bucket: options.bucket.clone(),
+            query: options.query.clone(),
+            filters: options.filters.clone(),
+            tier_policy: options.tier_policy,
+            min_confidence: options.min_confidence,
+            top_k: options.top_k,
+            exact: options.exact,
+            epoch: resp.epoch,
+            served_tier: resp.served_tier,
+            escalated: resp.escalated,
+            hit_ids: resp.hits.iter().map(|h| h.id.clone()).collect(),
+            scores: resp.hits.iter().map(|h| h.score).collect(),
+            source_refs: resp
+                .hits
+                .iter()
+                .flat_map(|h| h.source_refs.clone())
+                .collect(),
+            candidates_scanned: resp.candidates_scanned,
+            candidates_pruned: resp.candidates_pruned,
+            latency_ms: resp.latency_ms,
+            timestamp_ms: Utc::now().timestamp_millis(),
+        };
+        self.catalog.append_query_trace(&trace)
+    }
+
+    fn build_suite_from_logs(
+        &self,
+        bucket: Option<&str>,
+        baseline_epoch: u64,
+    ) -> Result<Vec<ReplaySuiteEntry>> {
+        let buckets = match bucket {
+            Some(b) => {
+                validate_bucket(b)?;
+                vec![b.to_string()]
+            }
+            None => self.catalog.list_buckets()?,
+        };
+
+        let mut entries = Vec::new();
+        let mut seen = HashSet::new();
+
+        for b in &buckets {
+            let mut traces = self.catalog.list_query_traces(b, Some(baseline_epoch))?;
+            if traces.is_empty() {
+                traces = self.catalog.list_query_traces(b, None)?;
+            }
+            for tr in traces {
+                let dedup = format!(
+                    "{}\0{}\0{:?}\0{}",
+                    tr.bucket,
+                    tr.query,
+                    tr.filters,
+                    tr.tier_policy.as_str()
+                );
+                if seen.insert(dedup) {
+                    entries.push(ReplaySuiteEntry {
+                        query: tr.query,
+                        bucket: tr.bucket,
+                        filters: tr.filters,
+                        tier_policy: tr.tier_policy,
+                        min_confidence: tr.min_confidence,
+                        top_k: tr.top_k,
+                        exact: tr.exact,
+                    });
+                }
+            }
+        }
+        Ok(entries)
+    }
+
+    fn read_manifest_bytes(&self, manifest_hash_hex: &str) -> Result<Vec<u8>> {
+        let manifest = self.catalog.get_manifest(manifest_hash_hex)?;
+        let cas = self.cas.read();
+        let mut out = Vec::with_capacity(manifest.byte_len as usize);
+
+        for chunk_ref in &manifest.chunks {
+            let hash = decode_hex_hash(&chunk_ref.hash)?;
+            let loc = self.catalog.get_chunk_location(&hash)?.ok_or_else(|| {
+                RuminexError::CorruptData(format!("missing chunk pointer {}", chunk_ref.hash))
+            })?;
+            let bytes = cas.read_chunk(loc, &hash)?;
+            out.extend_from_slice(&bytes);
+        }
+
+        let actual_content_hash = blake3::hash(&out).to_hex().to_string();
+        if actual_content_hash != manifest.content_hash {
+            return Err(RuminexError::CorruptData(format!(
+                "object content hash mismatch for {}/{}@{}",
+                manifest.bucket, manifest.key, manifest.version_id
+            )));
+        }
+
+        Ok(out)
+    }
+
+    fn index_version_locked(
+        &self,
+        bucket: &str,
+        key: &str,
+        version_id: &str,
+        preloaded_data: Option<&[u8]>,
+        superseded_version_id: Option<&str>,
+    ) -> Result<()> {
+        let rec = self.catalog.get_version_record(bucket, key, version_id)?;
+        let owned_data;
+        let data: &[u8] = match preloaded_data {
+            Some(d) => d,
+            None => {
+                owned_data = self.read_manifest_bytes(&rec.manifest_hash)?;
+                &owned_data
+            }
+        };
+
+        match extract_spans(key, data) {
+            ExtractOutcome::Unsupported { reason, .. } => {
+                self.catalog.mark_index_status(
+                    bucket,
+                    key,
+                    version_id,
+                    IndexStatus::Unsupported,
+                    Some(reason),
+                )?;
+                Ok(())
+            }
+            ExtractOutcome::Spans { spans, .. } => {
+                let res: Result<()> = (|| {
+                    let texts: Vec<&str> = spans.iter().map(|s| s.text.as_str()).collect();
+                    let embeddings = self.current_embedder().embed_batch(&texts)?;
+
+                    self.ensure_vector_store(bucket)?;
+                    let slots = {
+                        let mut vecs = self.vectors.write();
+                        let store = vecs.get_mut(bucket).ok_or_else(|| {
+                            RuminexError::Internal("vector store missing".to_string())
+                        })?;
+                        store.append_batch(&embeddings)?
+                    };
+
+                    let mut records = Vec::with_capacity(spans.len());
+                    let mut lexical_batch = Vec::with_capacity(spans.len());
+
+                    for (ext, slot) in spans.into_iter().zip(slots.into_iter()) {
+                        let span_id = format!(
+                            "sp_{}",
+                            &blake3::hash(
+                                format!(
+                                    "{bucket}\0{key}\0{version_id}\0{}\0{}",
+                                    ext.byte_start, ext.byte_end
+                                )
+                                .as_bytes()
+                            )
+                            .to_hex()[..24]
+                        );
+                        let span_hash = blake3::hash(ext.text.as_bytes()).to_hex().to_string();
+                        let mut span_meta = rec.metadata.clone();
+                        if let Some(ref sec) = ext.section {
+                            span_meta.insert("_section".to_string(), sec.clone());
+                        }
+                        let record = SpanRecord {
+                            span_id: span_id.clone(),
+                            ordinal: ext.ordinal,
+                            source_ref: SourceRef {
+                                bucket: bucket.to_string(),
+                                key: key.to_string(),
+                                version_id: version_id.to_string(),
+                                span_id,
+                                byte_start: ext.byte_start,
+                                byte_end: ext.byte_end,
+                                char_start: ext.char_start,
+                                char_end: ext.char_end,
+                                page: None,
+                                time_start_ms: None,
+                                time_end_ms: None,
+                            },
+                            content_hash: span_hash,
+                            section: ext.section,
+                            preview: ext.preview,
+                            metadata: span_meta,
+                            vector_slot: Some(slot),
+                            ingested_epoch: rec.ingested_epoch,
+                            superseded_epoch: None,
+                        };
+                        lexical_batch.push((record.clone(), ext.text));
+                        records.push(record);
+                    }
+
+                    self.ensure_lexical_index(bucket)?;
+                    {
+                        let mut lex = self.lexical.write();
+                        let idx = lex.get_mut(bucket).ok_or_else(|| {
+                            RuminexError::Internal("lexical index missing".to_string())
+                        })?;
+                        idx.index_spans(&lexical_batch)?;
+                    }
+
+                    self.catalog.commit_indexed_spans(
+                        bucket,
+                        key,
+                        version_id,
+                        &records,
+                        superseded_version_id,
+                        rec.ingested_epoch,
+                    )?;
+                    Ok(())
+                })();
+
+                if let Err(err) = res {
+                    let _ = self.catalog.mark_index_status(
+                        bucket,
+                        key,
+                        version_id,
+                        IndexStatus::Failed,
+                        Some(err.to_string()),
+                    );
+                    return Err(err);
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn ensure_lexical_index(&self, bucket: &str) -> Result<()> {
+        if self.lexical.read().contains_key(bucket) {
+            return Ok(());
+        }
+        let mut map = self.lexical.write();
+        if !map.contains_key(bucket) {
+            let idx = BucketLexicalIndex::open(&self.root, bucket)?;
+            map.insert(bucket.to_string(), idx);
+        }
+        Ok(())
+    }
+
+    fn ensure_vector_store(&self, bucket: &str) -> Result<()> {
+        if self.vectors.read().contains_key(bucket) {
+            return Ok(());
+        }
+        let dim = self.current_embedder().dim();
+        let mut map = self.vectors.write();
+        if !map.contains_key(bucket) {
+            let store = BucketVectorStore::open(&self.root, bucket, dim)?;
+            map.insert(bucket.to_string(), store);
+        }
+        Ok(())
+    }
+
+    fn search_lexical(
+        &self,
+        bucket: &str,
+        query: &str,
+        filters: &Metadata,
+        limit: usize,
+    ) -> Result<Vec<crate::lexical::LexicalHit>> {
+        self.ensure_lexical_index(bucket)?;
+        let map = self.lexical.read();
+        let idx = map.get(bucket).ok_or_else(|| {
+            RuminexError::Internal("lexical index missing after initialization".to_string())
+        })?;
+        idx.search(query, filters, limit)
+    }
+}
+
+fn is_tier1_visible_at(mem: &Tier1Memory, epoch: u64, is_replay: bool) -> bool {
+    if mem.rumination_epoch > epoch {
+        return false;
+    }
+    if is_replay {
+        let retired_at = mem.retired_epoch.map_or(mem.retired, |re| epoch >= re);
+        let stale_at = mem.stale_epoch.map_or(mem.stale, |se| epoch >= se);
+        !retired_at && !stale_at
+    } else {
+        !mem.retired && !mem.stale
+    }
+}
+
+fn is_stop_word(w: &str) -> bool {
+    matches!(
+        w,
+        "a" | "an"
+            | "the"
+            | "is"
+            | "are"
+            | "was"
+            | "were"
+            | "be"
+            | "to"
+            | "of"
+            | "in"
+            | "for"
+            | "on"
+            | "with"
+            | "at"
+            | "by"
+            | "from"
+            | "as"
+            | "and"
+            | "or"
+            | "how"
+            | "does"
+            | "do"
+            | "did"
+            | "what"
+            | "when"
+            | "where"
+            | "why"
+            | "which"
+            | "who"
+            | "that"
+            | "this"
+            | "it"
+    )
+}
+
+fn token_overlap_score(query_tokens: &[String], text: &str) -> f32 {
+    if query_tokens.is_empty() {
+        return 0.0;
+    }
+    let text_tokens: Vec<String> = tokenize(text);
+    if text_tokens.is_empty() {
+        return 0.0;
+    }
+    let text_set: HashSet<&str> = text_tokens.iter().map(|s| s.as_str()).collect();
+
+    let content_q: Vec<&str> = query_tokens
+        .iter()
+        .map(|s| s.as_str())
+        .filter(|w| !is_stop_word(w))
+        .collect();
+    let effective_q: HashSet<&str> = if content_q.is_empty() {
+        query_tokens.iter().map(|s| s.as_str()).collect()
+    } else {
+        content_q.into_iter().collect()
+    };
+
+    let matched = effective_q
+        .iter()
+        .filter(|&&q| {
+            if text_set.contains(q) {
+                return true;
+            }
+            if q.len() >= 4 {
+                let prefix = &q[..q.len().min(5)];
+                return text_tokens
+                    .iter()
+                    .any(|t| t.len() >= 4 && (t.starts_with(q) || q.starts_with(t.as_str()) || t.starts_with(prefix)));
+            }
+            false
+        })
+        .count();
+    matched as f32 / effective_q.len() as f32
+}
+
+fn select_routing_cluster_spans(
+    clusters: &[RoutingCluster],
+    query_vec: &[f32],
+    query_tokens: &[String],
+) -> HashSet<String> {
+    let q_set: HashSet<&str> = query_tokens.iter().map(|s| s.as_str()).collect();
+    let mut scored: Vec<(f32, &RoutingCluster)> = clusters
+        .iter()
+        .map(|cl| {
+            let cos = cosine_similarity(query_vec, &cl.centroid).max(0.0);
+            let kw_hits = cl
+                .keywords
+                .iter()
+                .filter(|kw| q_set.contains(kw.as_str()))
+                .count();
+            let kw_score = if q_set.is_empty() {
+                0.0
+            } else {
+                kw_hits as f32 / q_set.len() as f32
+            };
+            (0.65 * cos + 0.35 * kw_score, cl)
+        })
+        .collect();
+
+    scored.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.cluster_id.cmp(&b.1.cluster_id))
+    });
+
+    let keep = (clusters.len() / 2).clamp(1, 4);
+    let mut out = HashSet::new();
+    for (_, cl) in scored.into_iter().take(keep) {
+        for sid in &cl.span_ids {
+            out.insert(sid.clone());
+        }
+    }
+    out
+}
+
+fn percentile(values: &[f64], p: f64) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let mut sorted = values.to_vec();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let idx = ((sorted.len() as f64 - 1.0) * p).round() as usize;
+    sorted[idx.min(sorted.len() - 1)]
+}
+
+fn matches_filters(metadata: &Metadata, filters: &Metadata) -> bool {
+    filters
+        .iter()
+        .all(|(k, v)| metadata.get(k).map(|mv| mv == v).unwrap_or(false))
+}
+
+pub fn default_embedding_dim() -> usize {
+    DEFAULT_EMBEDDING_DIM
+}

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["maturin>=1.8,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "ruminex"
+version = "0.1.0"
+description = "Local-first, Rust-backed tiered agentic memory and hybrid retrieval engine"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "maturin>=1.8,<2.0",
+    "pytest>=8.0",
+]
+
+[project.scripts]
+ruminex = "ruminex._cli:main"
+
+[tool.maturin]
+manifest-path = "crates/ruminex-py/Cargo.toml"
+python-source = "python"
+module-name = "ruminex._ruminex"
+features = ["extension-module"]

@@ -1,0 +1,17 @@
+/target
+/dist
+/.venv
+/__pycache__
+*.pyc
+*.pyo
+*.so
+*.dylib
+*.pyd
+*.egg-info
+.pytest_cache
+.DS_Store
+.env
+.env.local
+.env.*.local
+.idea/
+ruminex_store/

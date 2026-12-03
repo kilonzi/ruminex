@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ruminex-core",
+    "crates/ruminex-server",
+    "crates/ruminex-cli",
+    "crates/ruminex-py",
+    "crates/ruminex-bench",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["ruminex contributors"]
+
+[workspace.dependencies]
+anyhow = "1.0"
+axum = "0.8"
+base64 = "0.22"
+blake3 = "1.5"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4.5", features = ["derive"] }
+globset = "0.4"
+memmap2 = "0.9"
+parking_lot = "0.12"
+pyo3 = { version = "0.26" }
+redb = "2.4"
+regex = "1.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tantivy = "0.22"
+tempfile = "3.14"
+thiserror = "2.0"
+tokio = { version = "1.43", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors"] }
+ureq = { version = "2.12", features = ["json"] }
+uuid = { version = "1.11", features = ["v7", "v4", "serde"] }
+walkdir = "2.5"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
