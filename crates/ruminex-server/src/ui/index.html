@@ -475,72 +475,202 @@
     .stat-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); flex-wrap: wrap; }
     .ov-foot { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--border-soft); gap: 8px; }
 
-    .viz-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .domain-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-soft); gap: 2px; margin: 12px 0; }
-    .domain-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-family: var(--mono); font-size: 11px; color: var(--ink-2); }
-    .domain-dot { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 5px; }
+    .viz-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 
-    /* ==================== TAB 2: SEARCH ==================== */
-    .search-shell {
+    /* ==================== TOPBAR SETTINGS MENU ==================== */
+    .menu-wrap { position: relative; }
+    .menu-pop {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: calc(100% + 8px);
+      min-width: 210px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 16px 18px;
+      border-radius: 10px;
+      padding: 6px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+      z-index: 60;
+    }
+    .menu-pop.open { display: block; animation: fadeIn 0.12s var(--ease); }
+    .menu-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border: none;
+      background: transparent;
+      color: var(--ink);
+      border-radius: 7px;
+      font-size: 12.5px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .menu-item:hover { background: var(--surface-soft); }
+    .menu-item .mono { font-size: 11px; color: var(--ink-3); }
+    .menu-sep { height: 1px; background: var(--border-soft); margin: 5px 4px; }
+
+    /* ==================== TAB 2: GOOGLE-STYLE SEARCH ==================== */
+    .search-stage.is-home {
+      max-width: 620px;
+      margin: 54px auto 0;
+    }
+    .search-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin-bottom: 24px;
+      text-align: center;
+    }
+    .search-stage:not(.is-home) .search-hero { display: none; }
+    .search-hero-title {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .search-bar-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+    .search-stage:not(.is-home) .search-bar-wrap {
+      flex-direction: row;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-soft);
       margin-bottom: 14px;
     }
-    .search-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .search-box { flex: 1 1 340px; position: relative; display: flex; align-items: center; }
-    .search-box .icon { position: absolute; left: 13px; color: var(--ink-3); pointer-events: none; }
-    .search-box input { width: 100%; padding: 10px 38px 10px 36px; font-size: 14px; border-radius: 9px; }
-    .kbd { position: absolute; right: 10px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); border: 1px solid var(--border); padding: 1px 5px; border-radius: 4px; }
+    .search-back-btn { display: none; flex-shrink: 0; }
+    .search-stage:not(.is-home) .search-back-btn { display: inline-flex; }
 
-    .search-subbar {
+    .search-pill-box {
+      width: 100%;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .search-pill-box .icon {
+      position: absolute;
+      left: 16px;
+      color: var(--ink-3);
+      pointer-events: none;
+    }
+    .search-pill-box input {
+      width: 100%;
+      height: 48px;
+      padding: 0 42px 0 44px;
+      font-size: 15px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .search-pill-box input:focus {
+      border-color: var(--derived);
+      box-shadow: 0 4px 18px rgba(31, 79, 67, 0.10);
+    }
+    .search-stage:not(.is-home) .search-pill-box input {
+      height: 40px;
+      font-size: 14px;
+    }
+    .search-clear-btn {
+      position: absolute;
+      right: 12px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--ink-3);
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+    }
+    .search-clear-btn.visible { display: inline-flex; }
+    .search-clear-btn:hover { background: var(--surface-soft); color: var(--ink); }
+
+    .search-tier-seg { flex-shrink: 0; }
+    .search-stage.is-home .search-tier-seg button { padding: 6px 16px; font-size: 12.5px; }
+
+    .recent-wrap {
+      margin-top: 28px;
+    }
+    .search-stage:not(.is-home) .recent-wrap { display: none; }
+    .recent-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      padding: 0 4px;
+    }
+    .recent-list {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .recent-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin-top: 11px;
-      flex-wrap: wrap;
-    }
-    .chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-    .chip {
-      border: 1px solid var(--border);
-      background: var(--surface-soft);
-      color: var(--ink-2);
-      border-radius: 999px;
-      padding: 3px 10px;
-      font-size: 11.5px;
+      padding: 11px 15px;
+      border-bottom: 1px solid var(--border-soft);
       cursor: pointer;
-      transition: all 0.14s ease;
+      transition: background 0.12s ease;
     }
-    .chip:hover { border-color: var(--derived); color: var(--derived); background: var(--derived-soft); }
-
-    .trace-ribbon {
-      display: none;
+    .recent-row:last-child { border-bottom: none; }
+    .recent-row:hover { background: var(--surface-soft); }
+    .recent-q {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      font-size: 13.5px;
+      color: var(--ink);
+    }
+    .recent-q span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .recent-meta {
+      display: flex;
       align-items: center;
       gap: 8px;
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border-soft);
-      flex-wrap: wrap;
+      flex-shrink: 0;
       font-family: var(--mono);
-      font-size: 11.5px;
-    }
-    .trace-ribbon.visible { display: flex; }
-    .trace-step {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--canvas);
+      font-size: 11px;
       color: var(--ink-3);
     }
-    .trace-step.active-derived { background: var(--derived-soft); border-color: rgba(31, 79, 67, 0.25); color: var(--derived); font-weight: 500; }
-    .trace-step.active-core { background: var(--core-soft); border-color: rgba(52, 75, 99, 0.25); color: var(--core); font-weight: 500; }
-    .trace-step.active-fading { background: var(--fading-soft); border-color: rgba(173, 111, 23, 0.28); color: var(--fading); font-weight: 500; }
-    .trace-arrow { color: #C2C9C5; }
+    .recent-del {
+      border: none;
+      background: transparent;
+      color: var(--ink-3);
+      cursor: pointer;
+      padding: 2px 5px;
+      border-radius: 4px;
+      opacity: 0;
+      font-size: 13px;
+    }
+    .recent-row:hover .recent-del { opacity: 1; }
+    .recent-del:hover { background: var(--border-soft); color: var(--ink); }
+
+    .search-meta-line {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-3);
+      margin-bottom: 14px;
+      display: none;
+    }
+    .search-stage:not(.is-home) .search-meta-line { display: block; }
 
     .ctx-strip {
       display: none;
@@ -556,34 +686,55 @@
     }
     .ctx-strip.visible { display: flex; animation: fadeIn 0.16s var(--ease); }
 
-    .split-search { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+    .split-search {
+      display: none;
+      max-width: 740px;
+    }
+    .search-stage:not(.is-home) .split-search { display: block; }
+    .search-stage:not(.is-home) .split-search.has-doc {
+      max-width: none;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      gap: 18px;
+      align-items: start;
+    }
+    #search-inspector { display: none; }
+    .split-search.has-doc #search-inspector { display: block; }
 
     .hit-card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-left: 3px solid var(--derived);
       border-radius: 10px;
-      padding: 15px 17px;
+      padding: 14px 16px;
       margin-bottom: 10px;
       cursor: pointer;
-      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+      transition: border-color 0.14s ease, background 0.14s ease;
     }
-    .hit-card.is-core { border-left-color: var(--core); }
-    .hit-card:hover { border-color: #C7CEC9; }
-    .hit-card.selected { border-color: var(--derived); box-shadow: 0 2px 10px rgba(31, 79, 67, 0.06); }
-    .hit-card.is-core.selected { border-color: var(--core); box-shadow: 0 2px 10px rgba(52, 75, 99, 0.06); }
+    .hit-card:hover { border-color: var(--derived); }
+    .hit-card.is-core:hover { border-color: var(--core); }
+    .hit-card.selected { border-color: var(--derived); background: var(--derived-soft); }
+    .hit-card.is-core.selected { border-color: var(--core); background: var(--core-soft); }
 
-    .hit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-    .hit-title { font-weight: 600; font-size: 14px; color: var(--ink); letter-spacing: -0.01em; }
-    .hit-summary { font-size: 13px; color: var(--ink-2); margin-bottom: 10px; line-height: 1.55; }
-    .hit-foot {
+    .hit-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 5px; }
+    .hit-title { font-weight: 600; font-size: 14.5px; color: var(--ink); letter-spacing: -0.01em; }
+    .hit-summary {
+      font-size: 13px;
+      color: var(--ink-2);
+      margin-bottom: 8px;
+      line-height: 1.55;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .hit-source {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-3);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      flex-wrap: wrap;
-      padding-top: 9px;
-      border-top: 1px solid var(--border-soft);
     }
 
     .sticky-panel { position: sticky; top: 72px; }
@@ -852,25 +1003,22 @@
       <button class="pill" id="open-cmdk-btn" title="Command Palette (⌘K)">
         <span class="mono">⌘K</span>
       </button>
-      <button class="pill icon-only" id="open-code-btn" title="Use in Code (curl / Python / TS / MCP)">
-        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-      </button>
       <button class="pill icon-only" id="theme-toggle-btn" title="Toggle Dark Mode">
         <svg class="icon icon-sm" id="theme-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
-      <button class="pill" id="open-embedder-btn" title="Embedder">
-        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>
-        <span class="mono" id="embedder-pill">local</span>
-      </button>
-      <button class="pill icon-only" id="open-verify-btn" title="Verify blake3">
-        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5 3.5 8.5 8 9 4.5-.5 8-4 8-9V7l-8-4z"/><path d="m9 12 2 2 4-4"/></svg>
-      </button>
-      <button class="pill icon-only" id="open-token-btn" title="Auth Token">
-        <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M19 4l2 2"/></svg>
-      </button>
-      <button class="pill icon-only" id="refresh-btn" title="Refresh">
-        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
-      </button>
+      <div class="menu-wrap">
+        <button class="pill icon-only" id="more-menu-btn" title="Settings &amp; Tools" aria-label="Settings">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+        </button>
+        <div class="menu-pop" id="more-menu-pop">
+          <button class="menu-item" id="open-embedder-btn"><span>Embedder</span><span class="mono" id="embedder-pill">local</span></button>
+          <button class="menu-item" id="open-code-btn"><span>Use in Code</span><span class="mono">MCP / SDK</span></button>
+          <button class="menu-item" id="open-verify-btn"><span>Verify Integrity</span><span class="mono">blake3</span></button>
+          <button class="menu-item" id="open-token-btn"><span>Auth Token</span><span class="mono">key</span></button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="refresh-btn"><span>Refresh Store</span><span class="mono">↻</span></button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -880,7 +1028,7 @@
       <div class="demo-banner" id="ov-demo-banner">
         <div>
           <div style="font-weight:700; font-size:14px; color:var(--derived);">Empty memory store</div>
-          <div class="muted-2" style="font-size:12.5px;">Load sample runbooks, incidents, and billing policies to see concentric Derived + Core memory live.</div>
+          <div class="muted-2" style="font-size:12.5px;">Load sample runbooks, incidents, and billing policies to explore Derived + Core memory.</div>
         </div>
         <button class="pill primary" id="ov-load-demo-btn">Load Sample Memory</button>
       </div>
@@ -890,21 +1038,10 @@
           <button id="mode-hits-btn" class="active">Hits</button>
           <button id="mode-disk-btn">Disk</button>
         </div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <button class="pill" id="ov-sched-pill" title="Distill schedule">
-            <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-            <span class="mono" id="ov-next-label">Nightly · 02:00</span>
-          </button>
-          <button class="pill primary" id="ov-distill-btn">
-            <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M3 12h3M18 12h3"/></svg>
-            Distill
-          </button>
-        </div>
-      </div>
-
-      <div class="eff-strip" id="ov-efficiency">
-        <span id="ov-eff-summary">Derived + Core ready</span>
-        <span class="mono muted" id="ov-sse-badge">● SSE live</span>
+        <button class="pill primary" id="ov-distill-btn">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M3 12h3M18 12h3"/></svg>
+          Distill
+        </button>
       </div>
 
       <div class="ov-hero">
@@ -949,7 +1086,7 @@
             <span class="mono muted" id="ov-store-meta">—</span>
             <div style="display:flex; gap:6px;">
               <button class="pill soft-derived" id="ov-goto-search">Search →</button>
-              <button class="pill" id="ov-goto-core">+ Core</button>
+              <button class="pill" id="ov-goto-core">+ Ingest</button>
             </div>
           </div>
         </div>
@@ -966,94 +1103,86 @@
           <svg id="latency-svg" viewBox="0 0 320 68" width="100%" height="68"></svg>
           <div class="mono muted" id="latency-sub" style="margin-top:4px;">—</div>
         </div>
-        <div class="card">
-          <div class="kicker">Domains &amp; Growth</div>
-          <div id="domain-wrap"></div>
-          <svg id="ov-sparkline" viewBox="0 0 320 30" width="100%" height="30" style="margin-top:8px;"></svg>
-        </div>
       </div>
 
-      <div class="card live-feed-card">
+      <div class="card live-feed-card" id="live-feed-card" style="display:none;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <div class="kicker" style="margin:0;">Live Activity</div>
-          <span class="mono muted" id="live-feed-status">Connected</span>
+          <div class="kicker" style="margin:0;">Recent Activity</div>
+          <span class="mono muted" id="live-feed-status">Live</span>
         </div>
-        <div id="live-feed-list"><div class="mono muted" style="padding:8px 0;">Waiting for agent recalls, ingests, or Distill events…</div></div>
+        <div id="live-feed-list"></div>
       </div>
     </section>
 
-    <!-- ==================== TAB 2: SEARCH ==================== -->
+    <!-- ==================== TAB 2: GOOGLE-STYLE SEARCH ==================== -->
     <section id="tab-search" class="view">
-      <div class="search-shell">
-        <div class="search-bar">
-          <div class="search-box">
+      <div class="search-stage is-home" id="search-stage">
+        <div class="search-hero">
+          <div class="search-hero-title">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+              <circle cx="14" cy="14" r="12" stroke="var(--derived)" stroke-width="1.8" fill="var(--derived-soft)" />
+              <circle cx="14" cy="14" r="5.5" stroke="var(--core)" stroke-width="1.8" fill="var(--surface)" />
+              <circle cx="22.8" cy="8.2" r="2.1" fill="var(--derived)" />
+            </svg>
+            ruminex
+          </div>
+        </div>
+
+        <div class="search-bar-wrap">
+          <button class="pill search-back-btn" id="search-back-btn" title="Back to recent searches">← Searches</button>
+          <div class="search-pill-box">
             <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input id="search-input" type="text" placeholder="Search Derived & Core…" />
-            <span class="kbd">/</span>
+            <input id="search-input" type="text" placeholder="Search memory…" autocomplete="off" />
+            <button class="search-clear-btn" id="search-clear-btn" title="Clear" aria-label="Clear search">×</button>
           </div>
-          <select id="search-policy" aria-label="Policy">
-            <option value="blended" selected>Blended (Derived + Core)</option>
-            <option value="derived_then_ingested">Derived → Core</option>
-            <option value="derived_only">Derived only</option>
-            <option value="ingested_only">Core only</option>
-          </select>
-          <label class="k-pill" title="Number of results (k)">
-            <span class="mono muted">k</span>
-            <input id="search-k" type="number" min="1" max="50" value="10" aria-label="Number of results k" />
-          </label>
-          <select id="search-schema" aria-label="Schema">
-            <option value="">No schema</option>
-          </select>
-          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
-            <input type="checkbox" id="search-exact" /> exact
-          </label>
-          <button class="pill icon-only" id="search-code-btn" title="Copy as curl / Python / TypeScript / MCP">
-            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-          </button>
-          <button class="pill primary" id="search-run-btn" style="padding:9px 18px;">Recall</button>
-        </div>
-
-        <div class="search-subbar">
-          <div class="chips">
-            <button class="chip" data-q="how does derived memory escalate to core when confidence drops?">Escalation</button>
-            <button class="chip" data-q="INC-402 payments-api connection pool exhaustion">INC-402</button>
-            <button class="chip" data-q="enterprise billing policy v2 60-day refund window">Billing v2</button>
-            <button class="chip" data-q="blake3 pack segments SIGKILL crash recovery">CAS recovery</button>
+          <div class="seg search-tier-seg" id="search-policy-group" role="group" aria-label="Search tier">
+            <button class="active" data-policy="blended">Blended</button>
+            <button data-policy="derived_only">Derived</button>
+            <button data-policy="ingested_only">Core</button>
           </div>
-          <span class="mono muted" style="font-size:10.5px;">↑/↓ navigate · 1/2/3 inspect · P pin</span>
         </div>
 
-        <div class="facet-row" id="search-facets"></div>
-
-        <div class="trace-ribbon" id="search-trace"></div>
-      </div>
-
-      <div class="ctx-strip" id="ctx-strip">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <span class="badge derived">Context</span>
-          <span class="mono muted-2" id="ctx-stats">0 pinned · 0 tok</span>
-          <div class="bar-track" style="width:110px; height:5px;"><div id="ctx-bar" class="bar-fill" style="width:0%"></div></div>
+        <div class="recent-wrap" id="search-recent-wrap" style="display:none;">
+          <div class="recent-head">
+            <span class="kicker" style="margin:0;">Recent searches</span>
+            <button class="pill" id="search-recent-clear" style="padding:2px 9px; font-size:11px;">Clear</button>
+          </div>
+          <div class="recent-list" id="search-recent-list"></div>
         </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="pill" id="ctx-copy-md-btn">Copy Markdown</button>
-          <button class="pill" id="ctx-copy-xml-btn">Copy Tool XML</button>
-          <button class="pill" id="ctx-copy-btn">Copy JSON</button>
-          <button class="pill" id="ctx-clear-btn">Clear</button>
-        </div>
-      </div>
 
-      <div class="split-search" id="search-results-grid">
-        <div id="search-hits"><div class="card empty">Search across Derived knowledge and Core chunks.</div></div>
-        <div class="card sticky-panel" id="search-inspector">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
-            <div class="kicker" id="search-inspector-title" style="margin:0;">Inspector</div>
-            <div class="seg" id="search-insp-mode" style="display:none;">
-              <button class="active" data-m="raw">Raw</button>
-              <button data-m="expand">± Context</button>
-              <button data-m="hop">+1 Hop</button>
+        <div class="search-meta-line" id="search-meta-line"></div>
+
+        <div class="ctx-strip" id="ctx-strip">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="badge derived">Pinned</span>
+            <span class="mono muted-2" id="ctx-stats">0 · 0 tok</span>
+            <div class="bar-track" style="width:90px; height:5px;"><div id="ctx-bar" class="bar-fill" style="width:0%"></div></div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="pill" id="ctx-copy-md-btn">Markdown</button>
+            <button class="pill" id="ctx-copy-xml-btn">XML</button>
+            <button class="pill" id="ctx-copy-btn">JSON</button>
+            <button class="pill" id="ctx-clear-btn">Clear</button>
+          </div>
+        </div>
+
+        <div class="split-search" id="search-results-grid">
+          <div id="search-hits"></div>
+          <div class="card sticky-panel" id="search-inspector">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
+              <div class="kicker" id="search-inspector-title" style="margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Document</div>
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                <div class="seg" id="search-insp-mode">
+                  <button class="active" data-m="raw">Raw</button>
+                  <button data-m="expand">± Context</button>
+                  <button data-m="hop">+1 Hop</button>
+                </div>
+                <button class="pill" id="search-insp-pin" title="Pin to context">Pin</button>
+                <button class="pill icon-only" id="search-insp-close" title="Close document" aria-label="Close">×</button>
+              </div>
             </div>
+            <div id="search-inspector-body"></div>
           </div>
-          <div id="search-inspector-body" class="empty">Run a query to inspect grounding proof.</div>
         </div>
       </div>
     </section>
@@ -1063,43 +1192,31 @@
       <div class="graph-stage">
         <div class="graph-head">
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <div class="seg">
-              <button id="graph-mode-all" class="active">Graph</button>
-              <button id="graph-mode-ego">1-Hop</button>
-              <button id="graph-mode-ego2">2-Hop</button>
-            </div>
             <div class="seg" id="derived-filter-group">
               <button class="active" data-f="all">All</button>
               <button data-f="active">Active</button>
               <button data-f="fading">Fading</button>
               <button data-f="shed">Shed</button>
             </div>
+            <button class="pill" id="graph-focus-toggle" title="Focus 1-hop neighborhood of selected statement">Focus</button>
             <div class="seg" aria-label="Graph zoom">
               <button id="graph-zoom-out" title="Zoom out">−</button>
               <button id="graph-zoom-reset" class="mono" title="Reset zoom & pan">100%</button>
               <button id="graph-zoom-in" title="Zoom in">+</button>
             </div>
           </div>
-          <div style="display:flex; align-items:center; gap:6px;">
-            <button class="pill" id="graph-export-svg" title="Download Derived graph as SVG">SVG</button>
-            <button class="pill" id="graph-export-mermaid" title="Copy Mermaid diagram">Mermaid</button>
-            <button class="pill primary" id="derived-distill-btn">Distill</button>
-          </div>
+          <button class="pill primary" id="derived-distill-btn">Distill</button>
         </div>
-
-        <div class="entity-filter-bar" id="derived-entity-bar"></div>
 
         <div class="graph-wrap">
           <svg id="memory-graph-svg" class="graph-svg" viewBox="0 0 960 365"></svg>
         </div>
 
         <div class="graph-legend">
-          <span><span style="color:var(--derived);">●</span> Active statement</span>
-          <span><span style="color:var(--fading);">◐</span> Fading leaf</span>
-          <span><span style="color:var(--ink-3);">○</span> Shed leaf</span>
-          <span><span style="color:var(--core);">■</span> Core chunk</span>
-          <span><span style="color:var(--teal);">━━</span> RELATES_TO</span>
-          <span><span style="color:var(--fading);">╌╌</span> SUPERSEDES</span>
+          <span><span style="color:var(--derived);">●</span> Active</span>
+          <span><span style="color:var(--fading);">◐</span> Fading</span>
+          <span><span style="color:var(--core);">■</span> Core</span>
+          <span><span style="color:var(--fading);">╌╌</span> Supersedes</span>
         </div>
       </div>
 
@@ -1109,67 +1226,54 @@
           <div id="derived-list" style="max-height:560px; overflow-y:auto;"></div>
         </div>
         <div class="card sticky-panel" id="derived-detail">
-          <div class="kicker">Atomic Statement</div>
+          <div class="kicker">Statement</div>
           <div class="empty">Select a statement.</div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== TAB 3: CORE (CHUNKS) ==================== -->
+    <!-- ==================== TAB 4: CORE ==================== -->
     <section id="tab-core" class="view">
-      <div class="card core-cas-card">
-        <div style="flex:1 1 360px;">
-          <svg id="cas-pack-svg" viewBox="0 0 460 44" width="100%" height="44"></svg>
-        </div>
-        <div class="mono muted" id="cas-pack-meta">—</div>
-        <button class="pill primary" id="open-ingest-btn">
-          <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-          Ingest
-        </button>
-      </div>
-
       <div class="core-bar">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <div class="seg" id="core-view-mode">
-            <button class="active" data-v="chunks">Chunks</button>
-            <button data-v="docs">By Document</button>
+            <button class="active" data-v="docs">Documents</button>
+            <button data-v="chunks">Chunks</button>
           </div>
           <div class="seg" id="core-filter-group">
             <button class="active" data-f="all">All</button>
             <button data-f="hot">Hot</button>
             <button data-f="distilled">Distilled</button>
-            <button data-f="cold">Cold</button>
           </div>
+          <span class="mono muted" id="cas-pack-meta" style="font-size:11px;"></span>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <span class="mono muted" style="font-size:11px;">Drop files here to ingest</span>
-          <input id="core-search-input" type="text" placeholder="Filter by key, domain, or hash…" style="width:240px;" />
+          <input id="core-search-input" type="text" placeholder="Filter documents…" style="width:220px;" />
+          <button class="pill primary" id="open-ingest-btn">+ Ingest</button>
         </div>
       </div>
 
       <div class="master-detail">
         <div class="chunk-stream" id="core-chunk-list"></div>
         <div class="card sticky-panel" id="core-chunk-detail">
-          <div class="kicker">Core Chunk</div>
-          <div class="empty">Select a chunk.</div>
+          <div class="kicker">Document</div>
+          <div class="empty">Select an item.</div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== TAB 4: DISTILL (4 SUB-TABS) ==================== -->
+    <!-- ==================== TAB 5: DISTILL ==================== -->
     <section id="tab-distill" class="view">
       <div class="distill-bar">
         <div class="seg" id="distill-subtabs">
-          <button class="active" data-sub="history">Run History</button>
+          <button class="active" data-sub="history">History</button>
           <button data-sub="schedules">Schedules <span class="nav-count" id="tab-sched-count">0</span></button>
           <button data-sub="hot">Hot Core <span class="nav-count" id="q-hot-count">0</span></button>
-          <button data-sub="fading">Fading Leaves <span class="nav-count" id="q-fading-count">0</span></button>
+          <button data-sub="fading">Fading <span class="nav-count" id="q-fading-count">0</span></button>
         </div>
 
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="pill static mono" id="distill-env-badge" title="Configured via .env">local-knowledge-v1 · .env</span>
+        <div style="display:flex; align-items:center; gap:8px;">
           <button class="pill" id="ds-preview-btn" title="Dry-run preview (0 LLM calls)">Preview</button>
-          <button class="pill" id="open-diff-btn">Replay Diff</button>
           <button class="pill primary" id="ds-run-btn">Distill Now</button>
         </div>
       </div>
@@ -1437,11 +1541,15 @@
       candidates: [],
       selectedMemoryId: null,
       selectedChunkId: null,
-      selectedHitIdx: 0,
+      selectedHitIdx: -1,
       searchInspMode: 'raw',
+      searchPolicy: 'blended',
+      searchActive: false,
+      searchHistory: (() => {
+        try { return JSON.parse(localStorage.getItem('ruminex_search_history') || '[]'); } catch { return []; }
+      })(),
       derivedGraphMode: 'all',
       derivedFilter: 'all',
-      derivedEntityFilter: null,
       coreFilter: 'all',
       coreSearch: '',
       distillSubtab: 'history',
@@ -1455,8 +1563,7 @@
       nodeDragOffsets: {},
       codeLang: 'mcp',
       eventSource: null,
-      searchFacet: 'all',
-      coreViewMode: 'chunks',
+      coreViewMode: 'docs',
     };
 
     function showToast(msg, undoLabel = null, onUndo = null) {
@@ -1615,19 +1722,35 @@
       document.querySelectorAll('.nav-tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
       document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === `tab-${tab}`));
       if (tab === 'overview') renderOverview();
-      if (tab === 'derived') { renderDerivedEntities(); renderDerivedList(); renderMemoryGraph(); }
+      if (tab === 'derived') { renderDerivedList(); renderMemoryGraph(); }
       if (tab === 'core') { renderCasPackBar(); renderChunkList(); }
       if (tab === 'distill') renderDistillTab();
-      if (tab === 'search') setTimeout(() => $('search-input').focus(), 40);
+      if (tab === 'search') {
+        renderRecentSearches();
+        setTimeout(() => $('search-input').focus(), 40);
+      }
     }
 
     document.querySelectorAll('.nav-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
     $('brand-home').addEventListener('click', () => switchTab('overview'));
     $('ov-derived-card').addEventListener('click', () => switchTab('derived'));
     $('ov-core-card').addEventListener('click', () => switchTab('core'));
-    $('ov-sched-pill').addEventListener('click', () => { switchTab('distill'); switchDistillSubtab('schedules'); });
     $('ov-goto-search').addEventListener('click', () => switchTab('search'));
     $('ov-goto-core').addEventListener('click', () => openIngestModal());
+
+    // Topbar settings menu
+    (() => {
+      const btn = $('more-menu-btn');
+      const pop = $('more-menu-pop');
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pop.classList.toggle('open');
+      });
+      pop.addEventListener('click', () => pop.classList.remove('open'));
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('.menu-wrap')) pop.classList.remove('open');
+      });
+    })();
 
     function openIngestModal() {
       $('ing-status').textContent = '';
@@ -1646,12 +1769,12 @@
       }
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal-bg.open').forEach((m) => m.classList.remove('open'));
+        $('more-menu-pop').classList.remove('open');
       }
     });
     $('theme-toggle-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
     $('open-cmdk-btn').addEventListener('click', openCmdK);
     $('open-code-btn').addEventListener('click', openCodeModal);
-    $('search-code-btn').addEventListener('click', openCodeModal);
 
     /* ==================== DATA REFRESH ==================== */
     async function refreshAll() {
@@ -1679,32 +1802,26 @@
         $('embedder-pill').textContent = `${embedder.name.replace('local-deterministic-', 'local-')} · ${embedder.dim}d`;
         $('live-dot').style.background = 'var(--derived)';
 
-        const [graph, memories, objects, chunks, schemas, candidates] = await Promise.all([
+        const [graph, memories, objects, chunks, candidates] = await Promise.all([
           api(`/v1/graph/${encodeURIComponent(state.bucket)}`),
           api(`/v1/memories/${encodeURIComponent(state.bucket)}?include_retired=true`),
           api(`/v1/objects/${encodeURIComponent(state.bucket)}`),
           api(`/v1/chunks/${encodeURIComponent(state.bucket)}?limit=250`),
-          api(`/v1/schemas/${encodeURIComponent(state.bucket)}`),
           api(`/v1/candidates/${encodeURIComponent(state.bucket)}?limit=30`),
         ]);
         state.graph = graph;
         state.memories = memories;
         state.objects = objects;
         state.chunks = chunks;
-        state.schemas = schemas;
         state.candidates = candidates;
 
         $('nav-derived-count').textContent = memories.filter((m) => !m.retired).length;
         $('nav-core-count').textContent = chunks.length;
 
-        $('search-schema').innerHTML = `<option value="">No schema</option>` +
-          schemas.map((s) => `<option value="${esc(s.name)}@${esc(s.version)}">${esc(s.name)}@${esc(s.version)}</option>`).join('');
-
         if (!state.selectedMemoryId && memories.length) state.selectedMemoryId = memories[0].memory_id;
         if (!state.selectedChunkId && chunks.length) state.selectedChunkId = chunks[0].span_id;
 
         renderOverview();
-        renderDerivedEntities();
         renderDerivedList();
         renderMemoryGraph();
         renderCasPackBar();
@@ -1720,7 +1837,6 @@
       state.bucket = e.target.value;
       state.selectedMemoryId = null;
       state.selectedChunkId = null;
-      state.derivedEntityFilter = null;
       refreshAll();
     });
     $('refresh-btn').addEventListener('click', refreshAll);
@@ -1744,17 +1860,6 @@
       if (!st) return;
 
       const sched = state.schedule;
-      if (sched) {
-        const hh = String(sched.run_at_hour_utc || 0).padStart(2, '0');
-        const mm = String(sched.run_at_minute || 0).padStart(2, '0');
-        $('ov-next-label').textContent = !sched.enabled || sched.cadence === 'manual'
-          ? 'Manual'
-          : sched.cadence === 'nightly' ? `Nightly · ${hh}:${mm}`
-          : sched.cadence === 'hourly' ? 'Hourly'
-          : sched.cadence === 'every_6h' ? 'Every 6h'
-          : `Weekly · ${hh}:${mm}`;
-      }
-
       const activeCnt = state.memories.filter((m) => memStatus(m) === 'active').length;
       const fadingCnt = state.memories.filter((m) => memStatus(m) === 'fading').length;
       const shedCnt = state.memories.filter((m) => memStatus(m) === 'shed').length;
@@ -1778,26 +1883,16 @@
       $('ov-core-sub').textContent = `${state.chunks.length} chunks · ${hotCore} hot`;
       $('ov-derived-lat').textContent = st.tier1_avg_latency_ms > 0 ? `${st.tier1_avg_latency_ms.toFixed(1)} ms` : '—';
       $('ov-core-lat').textContent = st.tier2_avg_latency_ms > 0 ? `${st.tier2_avg_latency_ms.toFixed(1)} ms` : '—';
-      $('ov-store-meta').textContent = `${st.unique_chunk_count} blake3 chunks · ${st.pack_segment_count} pack`;
-
-      // Demo banner when store is empty
-      $('ov-demo-banner').classList.toggle('visible', state.chunks.length === 0 && state.memories.length === 0);
-
-      // Efficiency hero strip
-      const compRatio = dBytes > 0 && cBytes > 0 ? `${(cBytes / dBytes).toFixed(1)}× smaller` : '0 B derived';
-      const speedRatio = st.tier1_avg_latency_ms > 0 && st.tier2_avg_latency_ms > 0
-        ? `${(st.tier2_avg_latency_ms / st.tier1_avg_latency_ms).toFixed(1)}× faster`
-        : 'sub-2ms recall';
       const pTot = (st.total_pruned_candidates || 0) + (st.total_scanned_candidates || 0);
-      const pPct = pTot > 0 ? `${Math.round(((st.total_pruned_candidates || 0) / pTot) * 100)}% pruned` : 'pruning ready';
+      const pPct = pTot > 0 ? `${Math.round(((st.total_pruned_candidates || 0) / pTot) * 100)}% pruned` : '';
       const extLbl = state.extractor ? state.extractor.name : 'local';
-      $('ov-eff-summary').innerHTML = `Derived is <strong>${compRatio}</strong> · <strong>${speedRatio}</strong> · <strong>${pPct}</strong> · extractor <span class="mono">${esc(extLbl)}</span>`;
+      $('ov-store-meta').textContent = `${st.unique_chunk_count} chunks · ${pPct ? `${pPct} · ` : ''}${extLbl}`;
+
+      $('ov-demo-banner').classList.toggle('visible', state.chunks.length === 0 && state.memories.length === 0);
 
       renderConcentricSvg(dVal, cVal, dPct, cPct, isHits);
       renderPruningSvg(st);
       renderLatencySvg(st);
-      renderDomains();
-      renderGrowthSparkline();
       renderLiveFeed();
     }
 
@@ -1988,26 +2083,143 @@
       $('latency-sub').textContent = t1 > 0 && t2 > 0 ? `Derived ${(t2 / t1).toFixed(1)}× faster` : '—';
     }
 
-    function renderDomains() {
-      const counts = {};
-      for (const c of state.chunks) {
-        const d = (c.metadata && (c.metadata.domain || c.metadata.topic)) || 'general';
-        counts[d] = (counts[d] || 0) + 1;
-      }
-      const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-      if (!entries.length) { $('domain-wrap').innerHTML = '<div class="mono muted">—</div>'; return; }
-      const palette = ['#1F4F43', '#344B63', '#277682', '#7C6F5B', '#AD6F17', '#63736C'];
-      const tot = entries.reduce((a, [, v]) => a + v, 0);
-      $('domain-wrap').innerHTML = `
-        <div class="domain-bar">${entries.map(([k, v], i) => `<div style="width:${((v / tot) * 100).toFixed(1)}%; background:${palette[i % palette.length]};"></div>`).join('')}</div>
-        <div class="domain-legend">${entries.map(([k, v], i) => `<span><span class="domain-dot" style="background:${palette[i % palette.length]};"></span>${esc(k)} ${v}</span>`).join('')}</div>
-      `;
+    /* ==================== TAB 2: GOOGLE-STYLE SEARCH ==================== */
+    const policyLabel = (p) => p === 'derived_only' ? 'Derived' : p === 'ingested_only' ? 'Core' : 'Blended';
+
+    function saveSearchHistory() {
+      try { localStorage.setItem('ruminex_search_history', JSON.stringify(state.searchHistory.slice(0, 15))); } catch {}
     }
 
-    /* ==================== TAB 2: SEARCH ==================== */
-    document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => { $('search-input').value = c.dataset.q; runSearch(); }));
-    $('search-run-btn').addEventListener('click', runSearch);
-    $('search-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+    function recordSearchHistory(query, policy, hitCount = null) {
+      const q = String(query || '').trim();
+      if (!q) return;
+      state.searchHistory = [
+        { q, policy: policy || 'blended', hits: hitCount, ts: Date.now() },
+        ...state.searchHistory.filter((item) => item.q.toLowerCase() !== q.toLowerCase()),
+      ].slice(0, 15);
+      saveSearchHistory();
+      renderRecentSearches();
+    }
+
+    function setSearchHome(isHome) {
+      state.searchActive = !isHome;
+      $('search-stage').classList.toggle('is-home', isHome);
+      if (isHome) {
+        state.selectedHitIdx = -1;
+        state.lastSearchResp = null;
+        $('search-results-grid').classList.remove('has-doc');
+        $('search-hits').innerHTML = '';
+        $('search-meta-line').textContent = '';
+        renderRecentSearches();
+      }
+    }
+
+    function renderRecentSearches() {
+      const wrap = $('search-recent-wrap');
+      const list = $('search-recent-list');
+      if (!wrap || !list) return;
+      if (!state.searchHistory.length) {
+        wrap.style.display = 'none';
+        return;
+      }
+      wrap.style.display = 'block';
+      list.innerHTML = state.searchHistory.map((item, idx) => `
+        <div class="recent-row" data-ridx="${idx}">
+          <div class="recent-q">
+            <svg class="icon icon-sm" style="color:var(--ink-3); flex-shrink:0;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+            <span>${esc(item.q)}</span>
+          </div>
+          <div class="recent-meta">
+            <span>${policyLabel(item.policy)}</span>
+            ${item.hits !== null && item.hits !== undefined ? `<span>· ${item.hits}</span>` : ''}
+            <button class="recent-del" data-del="${idx}" title="Remove">×</button>
+          </div>
+        </div>
+      `).join('');
+
+      list.querySelectorAll('.recent-row').forEach((row) => {
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('.recent-del')) return;
+          const item = state.searchHistory[+row.dataset.ridx];
+          if (!item) return;
+          $('search-input').value = item.q;
+          $('search-clear-btn').classList.add('visible');
+          setSearchPolicy(item.policy || 'blended', false);
+          runSearch();
+        });
+      });
+      list.querySelectorAll('.recent-del').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.searchHistory.splice(+btn.dataset.del, 1);
+          saveSearchHistory();
+          renderRecentSearches();
+        });
+      });
+    }
+
+    function setSearchPolicy(policy, rerun = true) {
+      state.searchPolicy = policy;
+      $('search-policy-group').querySelectorAll('button').forEach((b) => {
+        b.classList.toggle('active', b.dataset.policy === policy);
+      });
+      if (rerun && state.searchActive && $('search-input').value.trim()) {
+        runSearch();
+      }
+    }
+
+    $('search-policy-group').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => setSearchPolicy(b.dataset.policy, true));
+    });
+
+    $('search-input').addEventListener('input', () => {
+      const hasVal = $('search-input').value.trim().length > 0;
+      $('search-clear-btn').classList.toggle('visible', hasVal);
+      if (!hasVal && state.searchActive) setSearchHome(true);
+    });
+    $('search-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') runSearch();
+    });
+    $('search-clear-btn').addEventListener('click', () => {
+      $('search-input').value = '';
+      $('search-clear-btn').classList.remove('visible');
+      setSearchHome(true);
+      $('search-input').focus();
+    });
+    $('search-back-btn').addEventListener('click', () => {
+      $('search-input').value = '';
+      $('search-clear-btn').classList.remove('visible');
+      setSearchHome(true);
+      $('search-input').focus();
+    });
+    $('search-recent-clear').addEventListener('click', () => {
+      state.searchHistory = [];
+      saveSearchHistory();
+      renderRecentSearches();
+    });
+    $('search-insp-close').addEventListener('click', () => {
+      state.selectedHitIdx = -1;
+      $('search-results-grid').classList.remove('has-doc');
+      if (state.lastSearchResp) renderSearchHits(state.lastSearchResp);
+    });
+    $('search-insp-pin').addEventListener('click', () => {
+      const resp = state.lastSearchResp;
+      if (!resp || !resp.hits[state.selectedHitIdx]) return;
+      const hit = resp.hits[state.selectedHitIdx];
+      const i = state.pinnedContext.findIndex((p) => p.id === hit.id);
+      if (i >= 0) state.pinnedContext.splice(i, 1);
+      else state.pinnedContext.push(hit);
+      renderContextBar();
+      updateInspectorPinBtn();
+    });
+    function updateInspectorPinBtn() {
+      const resp = state.lastSearchResp;
+      const btn = $('search-insp-pin');
+      if (!btn || !resp || !resp.hits[state.selectedHitIdx]) return;
+      const pinned = state.pinnedContext.some((p) => p.id === resp.hits[state.selectedHitIdx].id);
+      btn.classList.toggle('soft-derived', pinned);
+      btn.textContent = pinned ? 'Pinned ✓' : 'Pin';
+    }
 
     $('search-insp-mode').querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
@@ -2019,189 +2231,79 @@
 
     async function runSearch() {
       const q = $('search-input').value.trim();
-      if (!q) return;
-      const schemaVal = $('search-schema').value;
-      const policy = $('search-policy').value;
-      const topK = Math.max(1, Math.min(50, parseInt($('search-k').value, 10) || 10));
-      $('search-k').value = String(topK);
-      const exact = $('search-exact').checked;
+      if (!q) { setSearchHome(true); return; }
+      const policy = state.searchPolicy || 'blended';
+      const topK = 10;
 
-      $('search-hits').innerHTML = '<div class="card empty mono">Searching…</div>';
+      setSearchHome(false);
+      $('search-clear-btn').classList.add('visible');
+      $('search-results-grid').classList.remove('has-doc');
+      state.selectedHitIdx = -1;
+      $('search-meta-line').textContent = 'Searching…';
+      $('search-hits').innerHTML = '';
+
       try {
-        if (schemaVal) {
-          const [schema_name, schema_version] = schemaVal.split('@');
-          const resp = await api('/v1/schema/query', {
-            method: 'POST',
-            body: JSON.stringify({ query: q, bucket: state.bucket, schema_name, schema_version, strict: false, top_k: topK }),
-          });
-          const tr = $('search-trace');
-          tr.classList.add('visible');
-          tr.innerHTML = `<span class="trace-step active-core">Schema · ${esc(schema_name)}@${esc(schema_version)}</span><span class="muted">${resp.rows.length} rows · ${resp.latency_ms.toFixed(1)}ms</span>`;
-          $('search-insp-mode').style.display = 'none';
-          $('search-hits').innerHTML = resp.rows.length
-            ? resp.rows.map((r) => `
-              <div class="hit-card is-core">
-                <div class="hit-head"><span class="mono" style="font-weight:600;">${esc(r.key)}</span><span class="badge ${r.valid ? 'derived' : 'fading'}">${r.valid ? 'valid' : 'partial'}</span></div>
-                <pre class="raw-box" style="margin:0; max-height:160px;">${esc(JSON.stringify(r.fields, null, 2))}</pre>
-              </div>
-            `).join('')
-            : '<div class="card empty">No projected rows.</div>';
-          return;
-        }
-
         const resp = await api('/v1/recall', {
           method: 'POST',
-          body: JSON.stringify({ query: q, bucket: state.bucket, tier_policy: policy, exact, hydrate_evidence: true, log_replay: true, top_k: topK }),
+          body: JSON.stringify({ query: q, bucket: state.bucket, tier_policy: policy, exact: false, hydrate_evidence: true, log_replay: true, top_k: topK }),
         });
         state.lastSearchResp = resp;
-        state.selectedHitIdx = 0;
+        state.selectedHitIdx = -1;
         state.searchInspMode = 'raw';
-        renderSearchTrace(resp, topK);
-        renderSearchHits(resp);
-        if (resp.hits.length) {
-          $('search-insp-mode').style.display = 'inline-flex';
-          $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.m === 'raw'));
-          loadSelectedHitInspector();
+        recordSearchHistory(q, policy, resp.hits.length);
+
+        const dCnt = resp.hits.filter((h) => h.tier === 'derived').length;
+        const cCnt = resp.hits.filter((h) => h.tier === 'ingested').length;
+        const parts = [`${resp.hits.length} result${resp.hits.length === 1 ? '' : 's'}`];
+        if (policy === 'blended' && resp.hits.length) {
+          parts.push(`${dCnt} Derived, ${cCnt} Core`);
         } else {
-          $('search-insp-mode').style.display = 'none';
-          $('search-inspector-body').innerHTML = '<div class="empty">No results to inspect.</div>';
+          parts.push(policyLabel(policy));
         }
+        parts.push(`${resp.latency_ms.toFixed(1)}ms`);
+        $('search-meta-line').textContent = parts.join(' · ');
+
+        renderSearchHits(resp);
         refreshAll();
       } catch (err) {
+        $('search-meta-line').textContent = '';
         $('search-hits').innerHTML = `<div class="card mono" style="color:var(--danger);">${esc(err.message)}</div>`;
       }
     }
 
-    function renderSearchTrace(resp, topK = 10) {
-      const pruned = resp.candidates_pruned || 0;
-      const scanned = resp.candidates_scanned || 0;
-      const pct = pruned + scanned > 0 ? Math.round((pruned / (pruned + scanned)) * 100) : 0;
-      const tr = $('search-trace');
-      tr.classList.add('visible');
-      if (resp.tier_policy === 'blended') {
-        const dCnt = resp.hits.filter((h) => h.tier === 'derived').length;
-        const cCnt = resp.hits.filter((h) => h.tier === 'ingested').length;
-        const deduped = resp.deduped_core_count || 0;
-        tr.innerHTML = `
-          <span class="trace-step">Blended · ${resp.hits.length}/${topK}</span>
-          <span class="trace-arrow">→</span>
-          <span class="trace-step ${dCnt ? 'active-derived' : ''}">Derived · ${dCnt}</span>
-          <span class="trace-arrow">+</span>
-          <span class="trace-step ${cCnt ? 'active-core' : ''}">Core · ${cCnt}${pct ? ` (${pct}% pruned)` : ''}</span>
-          ${deduped > 0 ? `<span class="trace-step" title="Core chunks excluded because their Derived statement matched">−${deduped} deduped</span>` : ''}
-          <span class="trace-arrow">→</span>
-          <span class="trace-step">${resp.latency_ms.toFixed(1)}ms</span>
-        `;
+    function renderSearchHits(resp) {
+      if (!resp.hits.length) {
+        $('search-hits').innerHTML = '<div class="card empty">No matching memories found.</div>';
         return;
       }
-      const isDerived = resp.served_tier === 'derived';
-      tr.innerHTML = `
-        <span class="trace-step">Query · ${resp.hits.length}</span>
-        <span class="trace-arrow">→</span>
-        <span class="trace-step ${isDerived ? 'active-derived' : 'active-fading'}">Derived ${isDerived ? `✓ ${resp.latency_ms.toFixed(1)}ms` : 'escalated'}</span>
-        <span class="trace-arrow">→</span>
-        <span class="trace-step ${isDerived ? '' : 'active-core'}">${isDerived ? 'Core skipped' : `Core · ${pct}% pruned`}</span>
-        ${isDerived ? '' : `<span class="trace-arrow">→</span><span class="trace-step active-core">Exact · ${scanned} scored · ${resp.latency_ms.toFixed(1)}ms</span>`}
-      `;
-    }
-
-    function renderSearchFacets(resp) {
-      const bar = $('search-facets');
-      if (!bar || !resp || !resp.hits.length) { if (bar) bar.innerHTML = ''; return; }
-      const dCnt = resp.hits.filter((h) => h.tier === 'derived').length;
-      const cCnt = resp.hits.filter((h) => h.tier === 'ingested').length;
-      const kinds = [...new Set(resp.hits.filter((h) => h.tier === 'derived' && h.kind).map((h) => h.kind))];
-      const pills = [
-        { k: 'all', label: `All (${resp.hits.length})` },
-        ...(dCnt ? [{ k: 'tier:derived', label: `Derived (${dCnt})` }] : []),
-        ...(cCnt ? [{ k: 'tier:ingested', label: `Core (${cCnt})` }] : []),
-        ...kinds.map((kd) => ({ k: `kind:${kd}`, label: kd })),
-      ];
-      bar.innerHTML = pills.map((p) => `<span class="entity-tag ${state.searchFacet === p.k ? 'active' : ''}" data-fk="${esc(p.k)}">${esc(p.label)}</span>`).join('');
-      bar.querySelectorAll('.entity-tag').forEach((el) => {
-        el.addEventListener('click', () => {
-          state.searchFacet = el.dataset.fk;
-          renderSearchFacets(resp);
-          renderSearchHits(resp);
-        });
-      });
-    }
-
-    function renderSearchHits(resp) {
-      renderSearchFacets(resp);
-      if (!resp.hits.length) { $('search-hits').innerHTML = '<div class="card empty">No matching hits.</div>'; return; }
-      const indexed = resp.hits.map((h, idx) => ({ h, idx })).filter(({ h }) => {
-        if (state.searchFacet === 'all') return true;
-        if (state.searchFacet === 'tier:derived') return h.tier === 'derived';
-        if (state.searchFacet === 'tier:ingested') return h.tier === 'ingested';
-        if (state.searchFacet.startsWith('kind:')) return h.kind === state.searchFacet.slice(5);
-        return true;
-      });
-      if (!indexed.length) { $('search-hits').innerHTML = '<div class="card empty">No hits match this facet.</div>'; return; }
-      $('search-hits').innerHTML = indexed.map(({ h, idx }) => {
+      $('search-hits').innerHTML = resp.hits.map((h, idx) => {
         const isD = h.tier === 'derived';
         const title = h.title || (h.source_refs[0] ? h.source_refs[0].key : h.id.slice(0, 14));
-        const sr = h.source_refs[0];
-        const pinned = state.pinnedContext.some((p) => p.id === h.id);
-        const entities = (h.entities || []).slice(0, 5);
-        const vecPct = Math.round((h.vector_score || 0) * 100);
-        const lexPct = isD ? Math.round((h.lexical_score || 0) * 100) : Math.round(((h.lexical_score || 0) / ((h.lexical_score || 0) + 2)) * 100);
+        const sr = h.source_refs && h.source_refs[0];
         return `
           <div class="hit-card ${isD ? '' : 'is-core'} ${idx === state.selectedHitIdx ? 'selected' : ''}" data-idx="${idx}">
             <div class="hit-head">
-              <div style="display:flex; align-items:center; gap:7px; min-width:0; flex-wrap:wrap;">
-                <span class="badge ${isD ? 'derived' : 'core'}">${isD ? 'Derived' : 'Core'}</span>
-                ${isD && h.kind ? `<span class="badge shed">${esc(h.kind)}</span>` : ''}
+              <div style="display:flex; align-items:center; gap:8px; min-width:0;">
                 <span class="hit-title">${esc(title)}</span>
+                <span class="badge ${isD ? 'derived' : 'core'}">${isD ? 'Derived' : 'Core'}</span>
               </div>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span class="score-mini" title="Vector similarity & lexical match">vec ${vecPct}% · lex ${lexPct}%</span>
-                <span class="mono" style="font-weight:600; color:${isD ? 'var(--derived)' : 'var(--core)'};">${Math.round(h.score * 100)}%</span>
-              </div>
+              <span class="mono muted" style="font-size:11.5px;">${Math.round(h.score * 100)}%</span>
             </div>
             <div class="hit-summary">${highlightQueryTerms(h.text, resp.query)}</div>
-            ${entities.length ? `<div class="entity-row" style="margin-bottom:10px;">${entities.map((e) => `<span class="entity-tag search-ent" data-ent="${esc(e)}">${esc(e)}</span>`).join('')}</div>` : ''}
-            <div class="hit-foot">
-              <span class="mono muted">${sr ? `${esc(sr.key)} [${sr.byte_start}..${sr.byte_end}]` : ''}</span>
-              <div style="display:flex; gap:5px;">
-                <button class="pill act-mode" data-idx="${idx}" data-m="raw">Raw</button>
-                <button class="pill act-mode" data-idx="${idx}" data-m="expand">± Context</button>
-                <button class="pill act-mode" data-idx="${idx}" data-m="hop">+1 Hop${h.related_ids && h.related_ids.length ? ` (${h.related_ids.length})` : ''}</button>
-                <button class="pill ${pinned ? 'soft-derived' : ''} act-pin" data-idx="${idx}">${pinned ? 'Pinned ✓' : 'Pin'}</button>
-              </div>
-            </div>
+            ${sr ? `<div class="hit-source"><span>${esc(sr.key)}</span><span>Click to view document →</span></div>` : ''}
           </div>
         `;
       }).join('');
 
       $('search-hits').querySelectorAll('.hit-card').forEach((card) => {
-        card.addEventListener('click', (e) => {
-          if (e.target.closest('button') || e.target.closest('.search-ent')) return;
+        card.addEventListener('click', () => {
           state.selectedHitIdx = +card.dataset.idx;
+          state.searchInspMode = 'raw';
+          $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.m === 'raw'));
+          $('search-results-grid').classList.add('has-doc');
           renderSearchHits(resp);
+          updateInspectorPinBtn();
           loadSelectedHitInspector();
-        });
-      });
-      $('search-hits').querySelectorAll('.search-ent').forEach((el) => {
-        el.addEventListener('click', () => { $('search-input').value = el.dataset.ent; runSearch(); });
-      });
-      $('search-hits').querySelectorAll('.act-mode').forEach((b) => {
-        b.addEventListener('click', () => {
-          state.selectedHitIdx = +b.dataset.idx;
-          state.searchInspMode = b.dataset.m;
-          $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.m === state.searchInspMode));
-          renderSearchHits(resp);
-          loadSelectedHitInspector();
-        });
-      });
-      $('search-hits').querySelectorAll('.act-pin').forEach((b) => {
-        b.addEventListener('click', () => {
-          const hit = resp.hits[+b.dataset.idx];
-          const i = state.pinnedContext.findIndex((p) => p.id === hit.id);
-          if (i >= 0) state.pinnedContext.splice(i, 1);
-          else state.pinnedContext.push(hit);
-          renderContextBar();
-          renderSearchHits(resp);
         });
       });
     }
@@ -2216,30 +2318,29 @@
 
       try {
         if (state.searchInspMode === 'raw') {
-          if (!sr) { body.innerHTML = '<div class="empty">No Core source.</div>'; return; }
+          if (!sr) { body.innerHTML = '<div class="empty">No Core source document attached.</div>'; return; }
           $('search-inspector-title').textContent = sr.key;
           const raw = await apiText(`/v1/objects/${encodeURIComponent(sr.bucket)}/${sr.key.split('/').map(encodeURIComponent).join('/')}?version=${encodeURIComponent(sr.version_id)}`);
           body.innerHTML = `
-            <div class="mono muted" style="margin-bottom:8px;">bytes ${sr.byte_start}..${sr.byte_end} · ${esc(sr.version_id.slice(0, 10))}</div>
             <div class="raw-box">${highlightBytes(raw, sr.byte_start, sr.byte_end, hit.stale ? 'hl-fading' : 'hl-derived')}</div>
           `;
         } else if (state.searchInspMode === 'expand') {
-          if (!sr) { body.innerHTML = '<div class="empty">No Core source.</div>'; return; }
-          $('search-inspector-title').textContent = `± Context · ${sr.key}`;
+          if (!sr) { body.innerHTML = '<div class="empty">No Core source document attached.</div>'; return; }
+          $('search-inspector-title').textContent = sr.key;
           const win = await api('/v1/spans/expand', {
             method: 'POST',
             body: JSON.stringify({ bucket: sr.bucket, key: sr.key, version_id: sr.version_id, span_id: sr.span_id, before: 1, after: 1 }),
           });
           body.innerHTML = win.spans.map((item) => `
-            <div style="border:1px solid ${item.is_target ? 'var(--derived)' : 'var(--border)'}; background:${item.is_target ? '#F5FAF8' : 'var(--canvas)'}; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
+            <div style="border:1px solid ${item.is_target ? 'var(--derived)' : 'var(--border)'}; background:${item.is_target ? 'var(--derived-soft)' : 'var(--canvas)'}; border-radius:8px; padding:10px 12px; margin-bottom:8px;">
               <div class="mono muted" style="margin-bottom:4px;">chunk #${item.span.ordinal} ${item.is_target ? '· match' : ''}</div>
               <div style="font-size:12.5px; white-space:pre-wrap;">${esc(item.text)}</div>
             </div>
           `).join('');
         } else {
-          $('search-inspector-title').textContent = '+1 Hop Graph';
+          $('search-inspector-title').textContent = 'Related Memories';
           const nb = await api(`/v1/neighbors/${encodeURIComponent(state.bucket)}/${encodeURIComponent(hit.id)}?limit=12`);
-          if (!nb.neighbors.length) { body.innerHTML = '<div class="empty">No 1-hop neighbors.</div>'; return; }
+          if (!nb.neighbors.length) { body.innerHTML = '<div class="empty">No linked neighbors.</div>'; return; }
           body.innerHTML = nb.neighbors.map((n) => `
             <div style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:8px;">
               <div style="display:flex; justify-content:space-between; gap:6px; margin-bottom:4px;">
@@ -2260,13 +2361,13 @@
       const strip = $('ctx-strip');
       strip.classList.toggle('visible', state.pinnedContext.length > 0);
       const tok = state.pinnedContext.reduce((a, h) => a + Math.ceil((h.text || '').length / 4), 0);
-      $('ctx-stats').textContent = `${state.pinnedContext.length} pinned · ${tok} tok`;
+      $('ctx-stats').textContent = `${state.pinnedContext.length} · ${tok} tok`;
       $('ctx-bar').style.width = `${Math.min(100, (tok / 4096) * 100).toFixed(1)}%`;
     }
     $('ctx-clear-btn').addEventListener('click', () => {
       state.pinnedContext = [];
       renderContextBar();
-      if (state.lastSearchResp) renderSearchHits(state.lastSearchResp);
+      updateInspectorPinBtn();
     });
     $('ctx-copy-btn').addEventListener('click', async () => {
       try {
@@ -2291,16 +2392,11 @@
     });
 
     /* ==================== TAB 3: DERIVED (LIVING GRAPH + FALLING LEAVES) ==================== */
-    const setGraphMode = (m) => {
-      state.derivedGraphMode = m;
-      $('graph-mode-all').classList.toggle('active', m === 'all');
-      $('graph-mode-ego').classList.toggle('active', m === 'ego');
-      $('graph-mode-ego2').classList.toggle('active', m === 'ego2');
+    $('graph-focus-toggle').addEventListener('click', () => {
+      state.derivedGraphMode = state.derivedGraphMode === 'ego' ? 'all' : 'ego';
+      $('graph-focus-toggle').classList.toggle('soft-derived', state.derivedGraphMode === 'ego');
       renderMemoryGraph();
-    };
-    $('graph-mode-all').addEventListener('click', () => setGraphMode('all'));
-    $('graph-mode-ego').addEventListener('click', () => setGraphMode('ego'));
-    $('graph-mode-ego2').addEventListener('click', () => setGraphMode('ego2'));
+    });
 
     $('derived-filter-group').querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
@@ -2310,38 +2406,15 @@
       });
     });
 
-    function renderDerivedEntities() {
-      const freq = new Map();
-      for (const m of state.memories) {
-        if (m.retired) continue;
-        for (const e of (m.entities || [])) freq.set(e, (freq.get(e) || 0) + 1);
-      }
-      const top = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
-      const bar = $('derived-entity-bar');
-      if (!top.length) { bar.innerHTML = ''; return; }
-      bar.innerHTML = `<span class="mono muted" style="font-size:11px;">Entities</span>` +
-        `<span class="entity-tag ${!state.derivedEntityFilter ? 'active' : ''}" data-ent="">All</span>` +
-        top.map(([e]) => `<span class="entity-tag ${state.derivedEntityFilter === e ? 'active' : ''}" data-ent="${esc(e)}">${esc(e)}</span>`).join('');
-      bar.querySelectorAll('.entity-tag').forEach((el) => {
-        el.addEventListener('click', () => {
-          state.derivedEntityFilter = el.dataset.ent || null;
-          renderDerivedEntities();
-          renderMemoryGraph();
-          renderDerivedList();
-        });
-      });
-    }
-
     function renderDerivedList() {
       const list = state.memories.filter((m) => {
         const st = memStatus(m);
         if (state.derivedFilter === 'active' && st !== 'active') return false;
         if (state.derivedFilter === 'fading' && st !== 'fading') return false;
         if (state.derivedFilter === 'shed' && st !== 'shed') return false;
-        if (state.derivedEntityFilter && !(m.entities || []).includes(state.derivedEntityFilter)) return false;
         return true;
       });
-      if (!list.length) { $('derived-list').innerHTML = '<div class="empty">No matching nodes.</div>'; return; }
+      if (!list.length) { $('derived-list').innerHTML = '<div class="empty">No matching statements.</div>'; return; }
 
       $('derived-list').innerHTML = list.map((m) => {
         const st = memStatus(m);
@@ -2455,9 +2528,6 @@
       };
       applyGraphViewBox();
 
-      const entFilter = state.derivedEntityFilter;
-      const matchesEnt = (n) => !entFilter || (n.entities || []).includes(entFilter);
-
       // Apply user drag offsets cleanly
       for (const [id, pt] of pos.entries()) {
         const off = state.nodeDragOffsets[id];
@@ -2488,13 +2558,12 @@
           }
           drawnPairs.add(revKey);
         }
-        const dim = entFilter && !(matchesEnt(a.n) || matchesEnt(b.n));
         const isSup = e.kind === 'SUPERSEDES' || e.kind === 'REFINED_BY' || e.kind === 'SUPERSEDED_BY';
         const color = e.kind === 'DERIVED_FROM' ? tc.derived
           : e.kind === 'RELATES_TO' ? tc.teal
           : isSup ? tc.fading
           : tc.ink3;
-        const op = dim ? '0.08' : e.kind === 'DERIVED_FROM' ? '0.24' : '0.62';
+        const op = e.kind === 'DERIVED_FROM' ? '0.24' : '0.62';
         const dash = (isSup || e.kind === 'CO_OCCURS_IN_QUERY') ? 'stroke-dasharray="4 3"' : '';
         const mx = (a.x + b.x) / 2;
         const my = a.n.kind === b.n.kind ? Math.min(a.y, b.y) - 34 : (a.y + b.y) / 2;
@@ -2507,8 +2576,7 @@
         const isSel = id === state.selectedMemoryId;
         const rawTitle = (n.title || n.label || id).split('/').pop().replace(/\[\d+:\d+\]$/, '');
         const shortT = rawTitle.length > 18 ? rawTitle.slice(0, 17) + '…' : rawTitle;
-        const dimmed = entFilter && n.kind === 'derived_memory' && !matchesEnt(n);
-        const gOp = dimmed ? 'opacity="0.22"' : '';
+        const gOp = '';
 
         if (pt.zone === 'canopy') {
           const r = 15 + Math.min(8, (n.hits || 0) * 0.9);
@@ -2690,9 +2758,7 @@
           ${supersedesDiffHtml}
           ${timelineHtml}
 
-          ${entities.length ? `<div class="kicker">Entities</div><div class="entity-row" style="margin-bottom:14px;">${entities.map((e) => `<span class="entity-tag det-ent" data-ent="${esc(e)}">${esc(e)}</span>`).join('')}</div>` : ''}
-
-          <div class="kicker">Core Proof (${data.source_refs.length} chunk${data.source_refs.length === 1 ? '' : 's'})</div>
+          <div class="kicker">Source Document (${data.source_refs.length} chunk${data.source_refs.length === 1 ? '' : 's'})</div>
           ${rawHtml}
 
           ${links.length ? `
@@ -2751,14 +2817,6 @@
           showToast(`Restored "${m ? nodeTitle(m) : memoryId}"`);
           await refreshAll();
           loadDerivedDetail(memoryId);
-        });
-        $('derived-detail').querySelectorAll('.det-ent').forEach((el) => {
-          el.addEventListener('click', () => {
-            state.derivedEntityFilter = el.dataset.ent;
-            renderDerivedEntities();
-            renderMemoryGraph();
-            renderDerivedList();
-          });
         });
         $('derived-detail').querySelectorAll('.link-jump').forEach((b) => {
           b.addEventListener('click', () => {
@@ -2824,19 +2882,9 @@
     function renderCasPackBar() {
       const st = state.stats;
       if (!st) return;
-      const tc = svgTheme();
       const packB = st.pack_bytes_on_disk || 0;
-      const catB = st.catalog_bytes_on_disk || 0;
-      const tot = Math.max(packB + catB, 1);
-      const packW = Math.min(280, Math.max(115, (packB / tot) * 440));
-      const catW = Math.max(115, 448 - packW);
-      $('cas-pack-svg').innerHTML = `
-        <rect x="2" y="10" width="${packW.toFixed(1)}" height="24" rx="6" fill="${tc.core}"/>
-        <text x="${(2 + packW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="${tc.surface}">CAS ${fmtBytes(packB)}</text>
-        <rect x="${(8 + packW).toFixed(1)}" y="10" width="${catW.toFixed(1)}" height="24" rx="6" fill="${tc.coreSoft}" stroke="${tc.core}" stroke-opacity="0.35"/>
-        <text x="${(8 + packW + catW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="${tc.core}">redb ${fmtBytes(catB)}</text>
-      `;
-      $('cas-pack-meta').textContent = `${state.chunks.length} chunks · ${st.unique_chunk_count} blake3`;
+      const el = $('cas-pack-meta');
+      if (el) el.textContent = `${state.chunks.length} chunks · ${fmtBytes(packB)}`;
     }
 
     function renderChunkList() {
@@ -3011,7 +3059,7 @@
 
     function renderDistillTab() {
       const ext = state.extractor;
-      if (ext) {
+      if (ext && $('distill-env-badge')) {
         $('distill-env-badge').textContent = `${ext.name} · ${ext.source || '.env'}`;
       }
 
@@ -3222,7 +3270,7 @@
       $('modal-diff').classList.add('open');
       if (baseEp && targetEp) runDiff();
     }
-    $('open-diff-btn').addEventListener('click', () => openDiffModal());
+    if ($('open-diff-btn')) $('open-diff-btn').addEventListener('click', () => openDiffModal());
     $('run-diff-btn').addEventListener('click', runDiff);
 
     async function runDiff() {
@@ -3365,13 +3413,15 @@
     }
 
     function renderLiveFeed() {
+      const card = $('live-feed-card');
       const wrap = $('live-feed-list');
-      if (!wrap) return;
-      const items = state.liveEvents.slice(0, 6);
+      if (!wrap || !card) return;
+      const items = state.liveEvents.slice(0, 4);
       if (!items.length) {
-        wrap.innerHTML = '<div class="mono muted" style="padding:6px 0;">Waiting for live recalls, ingests, or Distill events…</div>';
+        card.style.display = 'none';
         return;
       }
+      card.style.display = 'block';
       const dotColor = (k) => k.startsWith('distill') ? 'var(--derived)'
         : k === 'recall' ? 'var(--teal)'
         : k === 'ingest' || k === 'demo_loaded' ? 'var(--core)'
@@ -3380,12 +3430,24 @@
         <div class="feed-row">
           <div style="display:flex; align-items:center; gap:8px; min-width:0;">
             <span class="feed-dot" style="background:${dotColor(ev.kind)};"></span>
-            <span class="badge shed">${esc(ev.kind)}</span>
             <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(ev.summary)}</span>
           </div>
           <span class="mono muted" style="flex-shrink:0;">${fmtTime(ev.ts_ms)}</span>
         </div>
       `).join('');
+    }
+
+    function importRecentRecallIntoHistory(ev) {
+      if (!ev || ev.kind !== 'recall' || !ev.summary) return;
+      const m = ev.summary.match(/"([^"]+)"/);
+      if (!m || !m[1]) return;
+      const q = m[1].trim();
+      if (!q || state.searchHistory.some((h) => h.q.toLowerCase() === q.toLowerCase())) return;
+      const hitM = ev.summary.match(/→\s*(\d+)\s*hit/);
+      state.searchHistory.push({ q, policy: 'blended', hits: hitM ? +hitM[1] : null, ts: ev.ts_ms || Date.now() });
+      state.searchHistory = state.searchHistory.slice(0, 15);
+      saveSearchHistory();
+      renderRecentSearches();
     }
 
     function handleIncomingEvent(ev) {
@@ -3394,6 +3456,7 @@
       if (state.liveEvents.length > 30) state.liveEvents.length = 30;
       renderLiveFeed();
       pulseConcentricRing();
+      if (ev.kind === 'recall') importRecentRecallIntoHistory(ev);
       if (ev.kind === 'distill_start' || ev.kind === 'distill_done') {
         appendDistillConsole(ev.summary);
       }
@@ -3405,7 +3468,11 @@
     function connectEventStream() {
       if (state.eventSource) { try { state.eventSource.close(); } catch {} }
       api('/v1/events/recent').then((evs) => {
-        if (Array.isArray(evs)) { state.liveEvents = evs; renderLiveFeed(); }
+        if (Array.isArray(evs)) {
+          state.liveEvents = evs;
+          renderLiveFeed();
+          evs.filter((e) => e.kind === 'recall').slice(0, 6).forEach(importRecentRecallIntoHistory);
+        }
       }).catch(() => {});
       const qs = state.token ? `?token=${encodeURIComponent(state.token)}` : '';
       const es = new EventSource(`/v1/events${qs}`);
@@ -3417,11 +3484,9 @@
         });
       });
       es.onopen = () => {
-        if ($('ov-sse-badge')) $('ov-sse-badge').textContent = '● SSE live';
-        if ($('live-feed-status')) $('live-feed-status').textContent = 'Connected';
+        if ($('live-feed-status')) $('live-feed-status').textContent = 'Live';
       };
       es.onerror = () => {
-        if ($('ov-sse-badge')) $('ov-sse-badge').textContent = '○ reconnecting';
         if ($('live-feed-status')) $('live-feed-status').textContent = 'Reconnecting…';
       };
     }
@@ -3442,6 +3507,36 @@
       }
     });
 
+    function exportGraphSvg() {
+      const svg = $('memory-graph-svg');
+      if (!svg) return;
+      const blob = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox') || '0 0 960 365'}">${svg.innerHTML}</svg>`], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ruminex-${state.bucket}-derived.svg`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Downloaded Derived graph SVG');
+    }
+
+    async function exportGraphMermaid() {
+      const g = state.graph;
+      if (!g) return;
+      const lines = ['graph TD'];
+      const idMap = new Map();
+      g.nodes.filter((n) => n.kind === 'derived_memory').slice(0, 20).forEach((n, i) => {
+        const nid = `S${i}`;
+        idMap.set(n.id, nid);
+        lines.push(`  ${nid}["${(n.title || n.label).replace(/"/g, "'")}"]`);
+      });
+      for (const e of g.edges) {
+        const a = idMap.get(e.from_id), b = idMap.get(e.to_id);
+        if (a && b) lines.push(`  ${a} -->|${e.kind}| ${b}`);
+      }
+      try { await navigator.clipboard.writeText(lines.join('\n')); showToast('Copied Mermaid graph diagram'); } catch {}
+    }
+
     // Global Command Palette (⌘K)
     function openCmdK() {
       $('cmdk-input').value = '';
@@ -3453,14 +3548,17 @@
       const lc = q.trim().toLowerCase();
       const actions = [
         { label: 'Overview · Concentric Memory', hint: 'Tab', run: () => switchTab('overview') },
-        { label: 'Search · Blended Derived + Core', hint: 'Tab', run: () => switchTab('search') },
-        { label: 'Core · Chunk Stream', hint: 'Tab', run: () => switchTab('core') },
+        { label: 'Search · Blended / Derived / Core', hint: 'Tab', run: () => switchTab('search') },
+        { label: 'Core · Documents & Chunks', hint: 'Tab', run: () => switchTab('core') },
         { label: 'Distill · Schedules & History', hint: 'Tab', run: () => switchTab('distill') },
-        { label: 'Derived · Atomic Statement Graph', hint: 'Tab', run: () => switchTab('derived') },
+        { label: 'Derived · Statement Graph', hint: 'Tab', run: () => switchTab('derived') },
         { label: 'Run Distill Now', hint: 'Action', run: () => { switchTab('distill'); triggerDistillNow($('ds-run-btn')); } },
         { label: 'Ingest Document to Core', hint: 'Modal', run: () => openIngestModal() },
         { label: `Switch to ${state.theme === 'dark' ? 'Light' : 'Dark (Fjord Night)'} Theme`, hint: 'Theme', run: () => applyTheme(state.theme === 'dark' ? 'light' : 'dark') },
         { label: 'Use Ruminex in Code (MCP / Python / curl / TS)', hint: 'Code', run: () => openCodeModal() },
+        { label: 'Replay Diff Between Epochs', hint: 'Audit', run: () => openDiffModal() },
+        { label: 'Export Derived Graph as SVG', hint: 'Export', run: () => exportGraphSvg() },
+        { label: 'Copy Derived Graph as Mermaid', hint: 'Export', run: () => exportGraphMermaid() },
         { label: 'Verify BLAKE3 CAS Integrity', hint: 'Audit', run: () => $('open-verify-btn').click() },
         { label: 'Load Sample Demo Dataset', hint: 'Demo', run: () => $('ov-load-demo-btn').click() },
       ];
@@ -3502,8 +3600,8 @@
     }
     function renderCodeSnippet() {
       const q = ($('search-input').value || 'refund window').trim();
-      const policy = $('search-policy').value || 'blended';
-      const k = parseInt($('search-k').value, 10) || 10;
+      const policy = state.searchPolicy || 'blended';
+      const k = 10;
       const b = state.bucket || 'default';
       const origin = window.location.origin || 'http://127.0.0.1:7420';
       const snippets = {
@@ -3562,10 +3660,11 @@ console.log(hits);`,
     });
 
     applyTheme(state.theme);
+    renderRecentSearches();
     connectEventStream();
     refreshAll();
 
-    /* ==================== WAVE 2: KEYBOARD TRIAGE, EXPORT, DRAG-DROP, PREVIEW, PRESETS ==================== */
+    /* ==================== KEYBOARD NAVIGATION, DRAG-DROP, PREVIEW, PRESETS ==================== */
     document.addEventListener('keydown', (e) => {
       if (state.tab !== 'search') return;
       if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'SELECT') return;
@@ -3573,15 +3672,20 @@ console.log(hits);`,
       if (!resp || !resp.hits.length) return;
       if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();
-        state.selectedHitIdx = Math.min(resp.hits.length - 1, state.selectedHitIdx + 1);
+        state.selectedHitIdx = Math.min(resp.hits.length - 1, Math.max(0, state.selectedHitIdx + 1));
+        $('search-results-grid').classList.add('has-doc');
         renderSearchHits(resp);
+        updateInspectorPinBtn();
         loadSelectedHitInspector();
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         e.preventDefault();
         state.selectedHitIdx = Math.max(0, state.selectedHitIdx - 1);
+        $('search-results-grid').classList.add('has-doc');
         renderSearchHits(resp);
+        updateInspectorPinBtn();
         loadSelectedHitInspector();
       } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+        if (state.selectedHitIdx < 0) return;
         const mode = e.key === '1' ? 'raw' : e.key === '2' ? 'expand' : 'hop';
         state.searchInspMode = mode;
         $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.m === mode));
@@ -3593,7 +3697,7 @@ console.log(hits);`,
         if (i >= 0) state.pinnedContext.splice(i, 1);
         else state.pinnedContext.push(hit);
         renderContextBar();
-        renderSearchHits(resp);
+        updateInspectorPinBtn();
       }
     });
 
@@ -3630,35 +3734,6 @@ console.log(hits);`,
         await refreshAll();
       });
     })();
-
-    // Graph Export: SVG download & Mermaid copy
-    $('graph-export-svg').addEventListener('click', () => {
-      const svg = $('memory-graph-svg');
-      const blob = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox') || '0 0 960 365'}">${svg.innerHTML}</svg>`], { type: 'image/svg+xml' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ruminex-${state.bucket}-derived.svg`;
-      a.click();
-      URL.revokeObjectURL(url);
-      showToast('Downloaded Derived graph SVG');
-    });
-    $('graph-export-mermaid').addEventListener('click', async () => {
-      const g = state.graph;
-      if (!g) return;
-      const lines = ['graph TD'];
-      const idMap = new Map();
-      g.nodes.filter((n) => n.kind === 'derived_memory').slice(0, 20).forEach((n, i) => {
-        const nid = `S${i}`;
-        idMap.set(n.id, nid);
-        lines.push(`  ${nid}["${(n.title || n.label).replace(/"/g, "'")}"]`);
-      });
-      for (const e of g.edges) {
-        const a = idMap.get(e.from_id), b = idMap.get(e.to_id);
-        if (a && b) lines.push(`  ${a} -->|${e.kind}| ${b}`);
-      }
-      try { await navigator.clipboard.writeText(lines.join('\n')); showToast('Copied Mermaid graph diagram'); } catch {}
-    });
 
     // Dry-Run Distill Preview Modal (0 LLM calls)
     $('ds-preview-btn').addEventListener('click', async () => {
