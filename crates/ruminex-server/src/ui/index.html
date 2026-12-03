@@ -26,6 +26,7 @@
       --fading: #AD6F17;
       --fading-soft: #FBF2E2;
       --teal: #277682;
+      --teal-soft: #E9F4F5;
       --danger: #9B3636;
       --danger-soft: #FBECEC;
 
@@ -58,6 +59,7 @@
       --fading: #E3A74A;
       --fading-soft: rgba(227, 167, 74, 0.14);
       --teal: #57B8C5;
+      --teal-soft: rgba(87, 184, 197, 0.15);
       --danger: #E07070;
       --danger-soft: rgba(224, 112, 112, 0.15);
 
@@ -252,7 +254,7 @@
     .badge.core { background: var(--core-soft); color: var(--core); }
     .badge.fading { background: var(--fading-soft); color: var(--fading); }
     .badge.shed { background: var(--surface-soft); color: var(--ink-3); }
-    .badge.teal { background: #E9F4F5; color: var(--teal); }
+    .badge.teal { background: var(--teal-soft); color: var(--teal); }
 
     .entity-row { display: flex; flex-wrap: wrap; gap: 5px; }
     .entity-tag {
@@ -599,8 +601,8 @@
     .graph-wrap {
       border: 1px solid var(--border-soft);
       border-radius: 10px;
-      background-color: #F6F8F7;
-      background-image: radial-gradient(#DCE2DE 1px, transparent 1px);
+      background-color: var(--canvas);
+      background-image: radial-gradient(var(--dot-grid) 1px, transparent 1px);
       background-size: 18px 18px;
       overflow: hidden;
     }
@@ -623,8 +625,39 @@
       background: var(--surface);
       transition: border-color 0.14s ease, background 0.14s ease;
     }
-    .list-row:hover { border-color: #C7CEC9; }
-    .list-row.active { border-color: var(--derived); background: #FBFDFC; }
+    .list-row:hover { border-color: var(--border); }
+    .list-row.active { border-color: var(--derived); background: var(--derived-soft); }
+
+    .toast-host {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--derived);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
+      font-size: 12.5px;
+      animation: fadeIn 0.16s var(--ease);
+    }
+    .q-hl { background: var(--fading-soft); color: var(--ink); border-radius: 3px; padding: 0 2px; font-weight: 600; }
+    .score-mini { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
+    .facet-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .drop-active { outline: 2px dashed var(--derived); outline-offset: -4px; background: var(--derived-soft) !important; }
+    .timeline-item { position: relative; padding: 6px 0 8px 16px; border-left: 2px solid var(--border); margin-left: 6px; font-size: 12px; }
+    .timeline-item::before { content: ""; position: absolute; left: -5px; top: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--derived); }
+    .timeline-item.fading::before { background: var(--fading); }
 
     .fact-list { list-style: none; padding: 0; margin: 0 0 14px; }
     .fact-list li {
@@ -987,7 +1020,10 @@
             <button class="chip" data-q="enterprise billing policy v2 60-day refund window">Billing v2</button>
             <button class="chip" data-q="blake3 pack segments SIGKILL crash recovery">CAS recovery</button>
           </div>
+          <span class="mono muted" style="font-size:10.5px;">↑/↓ navigate · 1/2/3 inspect · P pin</span>
         </div>
+
+        <div class="facet-row" id="search-facets"></div>
 
         <div class="trace-ribbon" id="search-trace"></div>
       </div>
@@ -998,7 +1034,9 @@
           <span class="mono muted-2" id="ctx-stats">0 pinned · 0 tok</span>
           <div class="bar-track" style="width:110px; height:5px;"><div id="ctx-bar" class="bar-fill" style="width:0%"></div></div>
         </div>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="pill" id="ctx-copy-md-btn">Copy Markdown</button>
+          <button class="pill" id="ctx-copy-xml-btn">Copy Tool XML</button>
           <button class="pill" id="ctx-copy-btn">Copy JSON</button>
           <button class="pill" id="ctx-clear-btn">Clear</button>
         </div>
@@ -1027,7 +1065,8 @@
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <div class="seg">
               <button id="graph-mode-all" class="active">Graph</button>
-              <button id="graph-mode-ego">Focus</button>
+              <button id="graph-mode-ego">1-Hop</button>
+              <button id="graph-mode-ego2">2-Hop</button>
             </div>
             <div class="seg" id="derived-filter-group">
               <button class="active" data-f="all">All</button>
@@ -1041,7 +1080,11 @@
               <button id="graph-zoom-in" title="Zoom in">+</button>
             </div>
           </div>
-          <button class="pill primary" id="derived-distill-btn">Distill</button>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button class="pill" id="graph-export-svg" title="Download Derived graph as SVG">SVG</button>
+            <button class="pill" id="graph-export-mermaid" title="Copy Mermaid diagram">Mermaid</button>
+            <button class="pill primary" id="derived-distill-btn">Distill</button>
+          </div>
         </div>
 
         <div class="entity-filter-bar" id="derived-entity-bar"></div>
@@ -1086,13 +1129,22 @@
       </div>
 
       <div class="core-bar">
-        <div class="seg" id="core-filter-group">
-          <button class="active" data-f="all">All Chunks</button>
-          <button data-f="hot">Hot</button>
-          <button data-f="distilled">Distilled</button>
-          <button data-f="cold">Cold</button>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div class="seg" id="core-view-mode">
+            <button class="active" data-v="chunks">Chunks</button>
+            <button data-v="docs">By Document</button>
+          </div>
+          <div class="seg" id="core-filter-group">
+            <button class="active" data-f="all">All</button>
+            <button data-f="hot">Hot</button>
+            <button data-f="distilled">Distilled</button>
+            <button data-f="cold">Cold</button>
+          </div>
         </div>
-        <input id="core-search-input" type="text" placeholder="Filter by key, domain, or hash…" style="width:260px;" />
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="mono muted" style="font-size:11px;">Drop files here to ingest</span>
+          <input id="core-search-input" type="text" placeholder="Filter by key, domain, or hash…" style="width:240px;" />
+        </div>
       </div>
 
       <div class="master-detail">
@@ -1116,6 +1168,7 @@
 
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span class="pill static mono" id="distill-env-badge" title="Configured via .env">local-knowledge-v1 · .env</span>
+          <button class="pill" id="ds-preview-btn" title="Dry-run preview (0 LLM calls)">Preview</button>
           <button class="pill" id="open-diff-btn">Replay Diff</button>
           <button class="pill primary" id="ds-run-btn">Distill Now</button>
         </div>
@@ -1277,7 +1330,11 @@
         <div class="field" style="margin-bottom:12px;"><label>Dimensions</label><input id="emb-dim" type="number" min="32" max="4096" step="32" value="256" /></div>
       </div>
       <div id="emb-http-fields" style="display:none;">
-        <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="emb-url" type="text" placeholder="http://localhost:11434/v1" /></div>
+        <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+          <button class="pill" id="emb-preset-ollama" type="button">Preset: Ollama nomic-embed-text</button>
+          <button class="pill" id="emb-preset-openai" type="button">Preset: OpenAI text-embedding-3-small</button>
+        </div>
+        <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="emb-url" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
         <div class="form-row">
           <div class="field"><label>Model</label><input id="emb-model" type="text" placeholder="nomic-embed-text" /></div>
           <div class="field"><label>API Key</label><input id="emb-key" type="password" placeholder="Optional" /></div>
@@ -1346,6 +1403,19 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: Dry-Run Distill Preview ==================== -->
+  <div class="modal-bg" id="modal-preview">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3>Dry-Run Distill Preview (0 LLM Calls)</h3>
+        <button class="pill" data-close="modal-preview">Close</button>
+      </div>
+      <div id="preview-output"><div class="empty mono">Calculating hot Core groups &amp; nearest neighbors…</div></div>
+    </div>
+  </div>
+
+  <div id="toast-host" class="toast-host" aria-live="polite"></div>
+
   <script>
     const state = {
       bucket: 'default',
@@ -1385,7 +1455,33 @@
       nodeDragOffsets: {},
       codeLang: 'mcp',
       eventSource: null,
+      searchFacet: 'all',
+      coreViewMode: 'chunks',
     };
+
+    function showToast(msg, undoLabel = null, onUndo = null) {
+      const host = $('toast-host');
+      if (!host) return;
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.innerHTML = `<span>${esc(msg)}</span>${undoLabel ? `<button class="pill soft-derived" style="padding:2px 8px; font-size:11px;">${esc(undoLabel)}</button>` : ''}`;
+      if (undoLabel && onUndo) {
+        el.querySelector('button').addEventListener('click', async () => {
+          el.remove();
+          await onUndo();
+        });
+      }
+      host.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.remove(); }, 5200);
+    }
+
+    function highlightQueryTerms(text, query) {
+      const safe = esc(text);
+      const terms = [...new Set(String(query || '').toLowerCase().split(/[^a-z0-9_-]+/).filter((t) => t.length >= 3))].slice(0, 8);
+      if (!terms.length) return safe;
+      const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+      return safe.replace(re, '<span class="q-hl">$1</span>');
+    }
 
     function applyTheme(theme) {
       state.theme = theme;
@@ -2009,14 +2105,47 @@
       `;
     }
 
+    function renderSearchFacets(resp) {
+      const bar = $('search-facets');
+      if (!bar || !resp || !resp.hits.length) { if (bar) bar.innerHTML = ''; return; }
+      const dCnt = resp.hits.filter((h) => h.tier === 'derived').length;
+      const cCnt = resp.hits.filter((h) => h.tier === 'ingested').length;
+      const kinds = [...new Set(resp.hits.filter((h) => h.tier === 'derived' && h.kind).map((h) => h.kind))];
+      const pills = [
+        { k: 'all', label: `All (${resp.hits.length})` },
+        ...(dCnt ? [{ k: 'tier:derived', label: `Derived (${dCnt})` }] : []),
+        ...(cCnt ? [{ k: 'tier:ingested', label: `Core (${cCnt})` }] : []),
+        ...kinds.map((kd) => ({ k: `kind:${kd}`, label: kd })),
+      ];
+      bar.innerHTML = pills.map((p) => `<span class="entity-tag ${state.searchFacet === p.k ? 'active' : ''}" data-fk="${esc(p.k)}">${esc(p.label)}</span>`).join('');
+      bar.querySelectorAll('.entity-tag').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.searchFacet = el.dataset.fk;
+          renderSearchFacets(resp);
+          renderSearchHits(resp);
+        });
+      });
+    }
+
     function renderSearchHits(resp) {
+      renderSearchFacets(resp);
       if (!resp.hits.length) { $('search-hits').innerHTML = '<div class="card empty">No matching hits.</div>'; return; }
-      $('search-hits').innerHTML = resp.hits.map((h, idx) => {
+      const indexed = resp.hits.map((h, idx) => ({ h, idx })).filter(({ h }) => {
+        if (state.searchFacet === 'all') return true;
+        if (state.searchFacet === 'tier:derived') return h.tier === 'derived';
+        if (state.searchFacet === 'tier:ingested') return h.tier === 'ingested';
+        if (state.searchFacet.startsWith('kind:')) return h.kind === state.searchFacet.slice(5);
+        return true;
+      });
+      if (!indexed.length) { $('search-hits').innerHTML = '<div class="card empty">No hits match this facet.</div>'; return; }
+      $('search-hits').innerHTML = indexed.map(({ h, idx }) => {
         const isD = h.tier === 'derived';
         const title = h.title || (h.source_refs[0] ? h.source_refs[0].key : h.id.slice(0, 14));
         const sr = h.source_refs[0];
         const pinned = state.pinnedContext.some((p) => p.id === h.id);
         const entities = (h.entities || []).slice(0, 5);
+        const vecPct = Math.round((h.vector_score || 0) * 100);
+        const lexPct = isD ? Math.round((h.lexical_score || 0) * 100) : Math.round(((h.lexical_score || 0) / ((h.lexical_score || 0) + 2)) * 100);
         return `
           <div class="hit-card ${isD ? '' : 'is-core'} ${idx === state.selectedHitIdx ? 'selected' : ''}" data-idx="${idx}">
             <div class="hit-head">
@@ -2025,9 +2154,12 @@
                 ${isD && h.kind ? `<span class="badge shed">${esc(h.kind)}</span>` : ''}
                 <span class="hit-title">${esc(title)}</span>
               </div>
-              <span class="mono" style="font-weight:600; color:${isD ? 'var(--derived)' : 'var(--core)'};">${Math.round(h.score * 100)}%</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span class="score-mini" title="Vector similarity & lexical match">vec ${vecPct}% · lex ${lexPct}%</span>
+                <span class="mono" style="font-weight:600; color:${isD ? 'var(--derived)' : 'var(--core)'};">${Math.round(h.score * 100)}%</span>
+              </div>
             </div>
-            <div class="hit-summary">${esc(h.text)}</div>
+            <div class="hit-summary">${highlightQueryTerms(h.text, resp.query)}</div>
             ${entities.length ? `<div class="entity-row" style="margin-bottom:10px;">${entities.map((e) => `<span class="entity-tag search-ent" data-ent="${esc(e)}">${esc(e)}</span>`).join('')}</div>` : ''}
             <div class="hit-foot">
               <span class="mono muted">${sr ? `${esc(sr.key)} [${sr.byte_start}..${sr.byte_end}]` : ''}</span>
@@ -2139,24 +2271,36 @@
     $('ctx-copy-btn').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(JSON.stringify({ bucket: state.bucket, context: state.pinnedContext }, null, 2));
-        $('ctx-copy-btn').textContent = 'Copied ✓';
-        setTimeout(() => $('ctx-copy-btn').textContent = 'Copy JSON', 1200);
+        showToast('Copied Context as JSON');
       } catch {}
+    });
+    $('ctx-copy-md-btn').addEventListener('click', async () => {
+      const md = state.pinnedContext.map((h) => {
+        const sr = h.source_refs && h.source_refs[0];
+        const cite = sr ? ` (${sr.key}:${sr.byte_start}..${sr.byte_end})` : '';
+        return `- **[${h.tier}] ${h.title || h.id}**: ${h.text}${cite}`;
+      }).join('\n');
+      try { await navigator.clipboard.writeText(md); showToast('Copied Context as Markdown'); } catch {}
+    });
+    $('ctx-copy-xml-btn').addEventListener('click', async () => {
+      const xml = `<ruminex_context bucket="${state.bucket}">\n` + state.pinnedContext.map((h) => {
+        const sr = h.source_refs && h.source_refs[0];
+        return `  <memory tier="${h.tier}" kind="${h.kind || 'chunk'}" score="${h.score.toFixed(2)}" source="${sr ? `${sr.key}:${sr.byte_start}..${sr.byte_end}` : ''}">${h.text}</memory>`;
+      }).join('\n') + '\n</ruminex_context>';
+      try { await navigator.clipboard.writeText(xml); showToast('Copied Context as Tool XML'); } catch {}
     });
 
     /* ==================== TAB 3: DERIVED (LIVING GRAPH + FALLING LEAVES) ==================== */
-    $('graph-mode-all').addEventListener('click', () => {
-      state.derivedGraphMode = 'all';
-      $('graph-mode-all').classList.add('active');
-      $('graph-mode-ego').classList.remove('active');
+    const setGraphMode = (m) => {
+      state.derivedGraphMode = m;
+      $('graph-mode-all').classList.toggle('active', m === 'all');
+      $('graph-mode-ego').classList.toggle('active', m === 'ego');
+      $('graph-mode-ego2').classList.toggle('active', m === 'ego2');
       renderMemoryGraph();
-    });
-    $('graph-mode-ego').addEventListener('click', () => {
-      state.derivedGraphMode = 'ego';
-      $('graph-mode-ego').classList.add('active');
-      $('graph-mode-all').classList.remove('active');
-      renderMemoryGraph();
-    });
+    };
+    $('graph-mode-all').addEventListener('click', () => setGraphMode('all'));
+    $('graph-mode-ego').addEventListener('click', () => setGraphMode('ego'));
+    $('graph-mode-ego2').addEventListener('click', () => setGraphMode('ego2'));
 
     $('derived-filter-group').querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
@@ -2240,11 +2384,15 @@
 
       let nodes = g.nodes;
       let edges = g.edges;
-      if (state.derivedGraphMode === 'ego' && state.selectedMemoryId) {
+      if ((state.derivedGraphMode === 'ego' || state.derivedGraphMode === 'ego2') && state.selectedMemoryId) {
         const keep = new Set([state.selectedMemoryId]);
-        for (const e of g.edges) {
-          if (e.from_id === state.selectedMemoryId) keep.add(e.to_id);
-          if (e.to_id === state.selectedMemoryId) keep.add(e.from_id);
+        const hops = state.derivedGraphMode === 'ego2' ? 2 : 1;
+        for (let step = 0; step < hops; step++) {
+          const frontier = [...keep];
+          for (const e of g.edges) {
+            if (frontier.includes(e.from_id)) keep.add(e.to_id);
+            if (frontier.includes(e.to_id)) keep.add(e.from_id);
+          }
         }
         nodes = g.nodes.filter((n) => keep.has(n.id));
         edges = g.edges.filter((e) => keep.has(e.from_id) && keep.has(e.to_id));
@@ -2472,9 +2620,11 @@
         const entities = (m && m.entities) ? m.entities : [];
         const reinf = m && m.reinforcement_count > 1 ? `<span class="badge derived">×${m.reinforcement_count} reinforced</span>` : '';
         const extBadge = m && m.extractor ? `<span class="badge teal" title="AI Knowledge Extractor">${esc(m.extractor)}</span>` : '';
+        const pinBadge = m && m.pinned ? `<span class="badge derived" title="Immortal lock: never decays or sheds">🔒 pinned</span>` : '';
 
-        // Inline SUPERSEDES diff (if this statement superseded an older statement or was superseded by a newer one)
+        // Inline SUPERSEDES diff + visual lineage timeline
         let supersedesDiffHtml = '';
+        let timelineHtml = '';
         const supEdge = (data.supersedes || []).find((e) => e.from_id === memoryId) || (data.refined_by || []).find((e) => e.to_id === memoryId);
         if (supEdge && m) {
           const oldId = supEdge.from_id === memoryId ? supEdge.to_id : supEdge.from_id;
@@ -2483,6 +2633,13 @@
             supersedesDiffHtml = `
               <div class="kicker">Supersedes Diff</div>
               <div class="diff-box">${renderWordDiff(oldMem.text, m.text)}</div>
+            `;
+            timelineHtml = `
+              <div class="kicker">Lineage Timeline</div>
+              <div style="margin-bottom:14px;">
+                <div class="timeline-item fading"><strong>${esc(nodeTitle(oldMem))}</strong> <span class="badge fading">superseded</span><div class="muted-2">${esc(oldMem.text)}</div></div>
+                <div class="timeline-item"><strong>${esc(nodeTitle(m))}</strong> <span class="badge derived">current</span><div class="muted-2">${esc(m.text)}</div></div>
+              </div>
             `;
           }
         }
@@ -2495,14 +2652,35 @@
                 <span class="badge ${st === 'active' ? 'derived' : st === 'fading' ? 'fading' : 'shed'}">${st}</span>
                 ${m && m.kind ? `<span class="badge core">${esc(m.kind)}</span>` : ''}
                 ${extBadge}
+                ${pinBadge}
                 ${reinf}
                 ${m ? `<span class="mono muted">${m.hit_count} hits · vitality ${vit}%</span>` : ''}
               </div>
               ${m ? `<div class="mono muted" style="font-size:10.5px; margin-top:4px;">${m.statement_hash ? esc(m.statement_hash) + ' · ' : ''}created ${fmtTime(m.created_at_ms)}${m.last_hit_at_ms ? ' · last hit ' + fmtTime(m.last_hit_at_ms) : ''}</div>` : ''}
             </div>
-            ${m && !m.retired
-              ? `<button class="pill danger" id="shed-mem-btn">Shed</button>`
-              : `<button class="pill soft-derived" id="restore-mem-btn">Restore</button>`}
+            <div style="display:flex; gap:5px; flex-shrink:0;">
+              ${m ? `<button class="pill ${m.pinned ? 'soft-derived' : ''}" id="pin-mem-btn" title="Lock statement so it never fades or sheds">${m.pinned ? 'Unlock' : 'Lock'}</button>` : ''}
+              ${m ? `<button class="pill" id="edit-mem-btn">Edit</button>` : ''}
+              ${m && !m.retired
+                ? `<button class="pill danger" id="shed-mem-btn">Shed</button>`
+                : `<button class="pill soft-derived" id="restore-mem-btn">Restore</button>`}
+            </div>
+          </div>
+
+          <div id="edit-mem-form" style="display:none; margin-bottom:14px; padding:12px; background:var(--canvas); border:1px solid var(--border); border-radius:8px;">
+            <div class="form-row">
+              <div class="field"><label>Title</label><input id="em-title" type="text" value="${m ? esc(nodeTitle(m)) : ''}" /></div>
+              <div class="field"><label>Kind</label>
+                <select id="em-kind">
+                  ${['fact', 'policy', 'procedure', 'incident', 'architecture'].map((k) => `<option value="${k}" ${m && m.kind === k ? 'selected' : ''}>${k}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:10px;"><label>Statement</label><textarea id="em-text" rows="3">${m ? esc(m.text) : ''}</textarea></div>
+            <div style="display:flex; justify-content:flex-end; gap:6px;">
+              <button class="pill" id="em-cancel">Cancel</button>
+              <button class="pill primary" id="em-save">Save Changes</button>
+            </div>
           </div>
 
           <div style="padding:14px 16px; border-left:3px solid ${st === 'active' ? 'var(--derived)' : 'var(--fading)'}; background:var(--canvas); border-radius:0 8px 8px 0; font-size:14px; line-height:1.6; color:var(--ink); margin-bottom:14px;">
@@ -2510,6 +2688,7 @@
           </div>
 
           ${supersedesDiffHtml}
+          ${timelineHtml}
 
           ${entities.length ? `<div class="kicker">Entities</div><div class="entity-row" style="margin-bottom:14px;">${entities.map((e) => `<span class="entity-tag det-ent" data-ent="${esc(e)}">${esc(e)}</span>`).join('')}</div>` : ''}
 
@@ -2530,15 +2709,46 @@
           ` : ''}
         `;
 
+        const pinBtn = $('pin-mem-btn');
+        if (pinBtn && m) pinBtn.addEventListener('click', async () => {
+          await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ pinned: !m.pinned }),
+          });
+          showToast(!m.pinned ? `Locked "${nodeTitle(m)}" (immortal)` : `Unlocked "${nodeTitle(m)}"`);
+          await refreshAll();
+          loadDerivedDetail(memoryId);
+        });
+        const editBtn = $('edit-mem-btn');
+        if (editBtn) editBtn.addEventListener('click', () => {
+          const f = $('edit-mem-form');
+          f.style.display = f.style.display === 'none' ? 'block' : 'none';
+        });
+        if ($('em-cancel')) $('em-cancel').addEventListener('click', () => { $('edit-mem-form').style.display = 'none'; });
+        if ($('em-save')) $('em-save').addEventListener('click', async () => {
+          await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ title: $('em-title').value, kind: $('em-kind').value, text: $('em-text').value }),
+          });
+          showToast('Saved statement changes');
+          await refreshAll();
+          loadDerivedDetail(memoryId);
+        });
         const shedBtn = $('shed-mem-btn');
         if (shedBtn) shedBtn.addEventListener('click', async () => {
           await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}/retire`, { method: 'POST', body: '{}' });
+          showToast(`Shed "${m ? nodeTitle(m) : memoryId}"`, 'Undo', async () => {
+            await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}/restore`, { method: 'POST', body: '{}' });
+            await refreshAll();
+            loadDerivedDetail(memoryId);
+          });
           await refreshAll();
           loadDerivedDetail(memoryId);
         });
         const restoreBtn = $('restore-mem-btn');
         if (restoreBtn) restoreBtn.addEventListener('click', async () => {
           await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}/restore`, { method: 'POST', body: '{}' });
+          showToast(`Restored "${m ? nodeTitle(m) : memoryId}"`);
           await refreshAll();
           loadDerivedDetail(memoryId);
         });
@@ -2614,16 +2824,17 @@
     function renderCasPackBar() {
       const st = state.stats;
       if (!st) return;
+      const tc = svgTheme();
       const packB = st.pack_bytes_on_disk || 0;
       const catB = st.catalog_bytes_on_disk || 0;
       const tot = Math.max(packB + catB, 1);
       const packW = Math.min(280, Math.max(115, (packB / tot) * 440));
       const catW = Math.max(115, 448 - packW);
       $('cas-pack-svg').innerHTML = `
-        <rect x="2" y="10" width="${packW.toFixed(1)}" height="24" rx="6" fill="#344B63"/>
-        <text x="${(2 + packW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="#FFFFFF">CAS ${fmtBytes(packB)}</text>
-        <rect x="${(8 + packW).toFixed(1)}" y="10" width="${catW.toFixed(1)}" height="24" rx="6" fill="#ECF1F6" stroke="#344B63" stroke-opacity="0.3"/>
-        <text x="${(8 + packW + catW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="#344B63">redb ${fmtBytes(catB)}</text>
+        <rect x="2" y="10" width="${packW.toFixed(1)}" height="24" rx="6" fill="${tc.core}"/>
+        <text x="${(2 + packW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="${tc.surface}">CAS ${fmtBytes(packB)}</text>
+        <rect x="${(8 + packW).toFixed(1)}" y="10" width="${catW.toFixed(1)}" height="24" rx="6" fill="${tc.coreSoft}" stroke="${tc.core}" stroke-opacity="0.35"/>
+        <text x="${(8 + packW + catW / 2).toFixed(1)}" y="26" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" fill="${tc.core}">redb ${fmtBytes(catB)}</text>
       `;
       $('cas-pack-meta').textContent = `${state.chunks.length} chunks · ${st.unique_chunk_count} blake3`;
     }
@@ -2650,26 +2861,54 @@
         state.selectedChunkId = filtered[0].span_id;
       }
 
-      $('core-chunk-list').innerHTML = filtered.slice(0, 80).map((c) => {
-        const cls = c.is_distilled ? 'is-distilled' : c.hit_count >= 2 ? 'is-hot' : '';
-        const domain = (c.metadata && c.metadata.domain) || '';
-        return `
-          <div class="chunk-card ${cls} ${c.span_id === state.selectedChunkId ? 'active' : ''}" data-sid="${esc(c.span_id)}">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <span class="mono" style="font-weight:600; font-size:11.5px;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></span>
-              <div style="display:flex; gap:4px; align-items:center;">
-                ${c.is_distilled ? '<span class="badge derived">distilled</span>' : ''}
-                ${c.hit_count > 0 ? `<span class="badge ${c.hit_count >= 2 ? 'fading' : 'core'}">${c.hit_count}h</span>` : ''}
+      if (state.coreViewMode === 'docs') {
+        const byDoc = new Map();
+        for (const c of filtered) {
+          if (!byDoc.has(c.key)) byDoc.set(c.key, []);
+          byDoc.get(c.key).push(c);
+        }
+        $('core-chunk-list').innerHTML = [...byDoc.entries()].map(([key, list]) => {
+          const hits = list.reduce((a, x) => a + (x.hit_count || 0), 0);
+          const dist = list.filter((x) => x.is_distilled).length;
+          const first = list[0];
+          const obj = state.objects.find((o) => o.key === key);
+          return `
+            <div class="chunk-card ${dist ? 'is-distilled' : hits >= 2 ? 'is-hot' : ''} ${list.some((x) => x.span_id === state.selectedChunkId) ? 'active' : ''}" data-sid="${esc(first.span_id)}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <span class="mono" style="font-weight:600; font-size:12px;">${esc(key)}</span>
+                <div style="display:flex; gap:4px;">
+                  <span class="badge core">${list.length} chunks</span>
+                  ${obj && obj.version_count > 1 ? `<span class="badge fading">v${obj.version_count}</span>` : ''}
+                  ${dist ? `<span class="badge derived">${dist} distilled</span>` : ''}
+                </div>
+              </div>
+              <div class="chunk-preview">${esc(first.preview)}</div>
+              <div class="mono muted" style="font-size:11px;">${hits} total hits · ${obj ? fmtBytes(obj.byte_len) : fmtBytes(first.byte_len)}</div>
+            </div>
+          `;
+        }).join('');
+      } else {
+        $('core-chunk-list').innerHTML = filtered.slice(0, 80).map((c) => {
+          const cls = c.is_distilled ? 'is-distilled' : c.hit_count >= 2 ? 'is-hot' : '';
+          const domain = (c.metadata && c.metadata.domain) || '';
+          return `
+            <div class="chunk-card ${cls} ${c.span_id === state.selectedChunkId ? 'active' : ''}" data-sid="${esc(c.span_id)}">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <span class="mono" style="font-weight:600; font-size:11.5px;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></span>
+                <div style="display:flex; gap:4px; align-items:center;">
+                  ${c.is_distilled ? '<span class="badge derived">distilled</span>' : ''}
+                  ${c.hit_count > 0 ? `<span class="badge ${c.hit_count >= 2 ? 'fading' : 'core'}">${c.hit_count}h</span>` : ''}
+                </div>
+              </div>
+              <div class="chunk-preview">${esc(c.preview)}</div>
+              <div class="mono muted" style="display:flex; justify-content:space-between; font-size:11px;">
+                <span>#${esc(c.content_hash.slice(0, 8))} · ${fmtBytes(c.byte_len)}</span>
+                <span>${domain ? esc(domain) : `[${c.byte_start}..${c.byte_end}]`}</span>
               </div>
             </div>
-            <div class="chunk-preview">${esc(c.preview)}</div>
-            <div class="mono muted" style="display:flex; justify-content:space-between; font-size:11px;">
-              <span>#${esc(c.content_hash.slice(0, 8))} · ${fmtBytes(c.byte_len)}</span>
-              <span>${domain ? esc(domain) : `[${c.byte_start}..${c.byte_end}]`}</span>
-            </div>
-          </div>
-        `;
-      }).join('');
+          `;
+        }).join('');
+      }
 
       $('core-chunk-list').querySelectorAll('.chunk-card').forEach((el) => {
         el.addEventListener('click', () => {
@@ -3325,6 +3564,141 @@ console.log(hits);`,
     applyTheme(state.theme);
     connectEventStream();
     refreshAll();
+
+    /* ==================== WAVE 2: KEYBOARD TRIAGE, EXPORT, DRAG-DROP, PREVIEW, PRESETS ==================== */
+    document.addEventListener('keydown', (e) => {
+      if (state.tab !== 'search') return;
+      if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'SELECT') return;
+      const resp = state.lastSearchResp;
+      if (!resp || !resp.hits.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'j') {
+        e.preventDefault();
+        state.selectedHitIdx = Math.min(resp.hits.length - 1, state.selectedHitIdx + 1);
+        renderSearchHits(resp);
+        loadSelectedHitInspector();
+      } else if (e.key === 'ArrowUp' || e.key === 'k') {
+        e.preventDefault();
+        state.selectedHitIdx = Math.max(0, state.selectedHitIdx - 1);
+        renderSearchHits(resp);
+        loadSelectedHitInspector();
+      } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+        const mode = e.key === '1' ? 'raw' : e.key === '2' ? 'expand' : 'hop';
+        state.searchInspMode = mode;
+        $('search-insp-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.m === mode));
+        loadSelectedHitInspector();
+      } else if (e.key.toLowerCase() === 'p') {
+        const hit = resp.hits[state.selectedHitIdx];
+        if (!hit) return;
+        const i = state.pinnedContext.findIndex((p) => p.id === hit.id);
+        if (i >= 0) state.pinnedContext.splice(i, 1);
+        else state.pinnedContext.push(hit);
+        renderContextBar();
+        renderSearchHits(resp);
+      }
+    });
+
+    $('core-view-mode').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.coreViewMode = b.dataset.v;
+        $('core-view-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        renderChunkList();
+      });
+    });
+
+    // Drag-and-Drop Multi-File Upload on Core Tab
+    (() => {
+      const zone = $('tab-core');
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('drop-active'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('drop-active'));
+      zone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        zone.classList.remove('drop-active');
+        const files = [...(e.dataTransfer?.files || [])];
+        if (!files.length) return;
+        let ok = 0;
+        for (const f of files) {
+          try {
+            const text = await f.text();
+            await api('/v1/objects', {
+              method: 'POST',
+              body: JSON.stringify({ bucket: state.bucket, key: `uploads/${f.name}`, data_utf8: text, metadata: { source: 'drag-drop' }, index_now: true }),
+            });
+            ok++;
+          } catch {}
+        }
+        showToast(`Ingested ${ok}/${files.length} file${files.length === 1 ? '' : 's'} into Core`);
+        await refreshAll();
+      });
+    })();
+
+    // Graph Export: SVG download & Mermaid copy
+    $('graph-export-svg').addEventListener('click', () => {
+      const svg = $('memory-graph-svg');
+      const blob = new Blob([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${svg.getAttribute('viewBox') || '0 0 960 365'}">${svg.innerHTML}</svg>`], { type: 'image/svg+xml' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ruminex-${state.bucket}-derived.svg`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Downloaded Derived graph SVG');
+    });
+    $('graph-export-mermaid').addEventListener('click', async () => {
+      const g = state.graph;
+      if (!g) return;
+      const lines = ['graph TD'];
+      const idMap = new Map();
+      g.nodes.filter((n) => n.kind === 'derived_memory').slice(0, 20).forEach((n, i) => {
+        const nid = `S${i}`;
+        idMap.set(n.id, nid);
+        lines.push(`  ${nid}["${(n.title || n.label).replace(/"/g, "'")}"]`);
+      });
+      for (const e of g.edges) {
+        const a = idMap.get(e.from_id), b = idMap.get(e.to_id);
+        if (a && b) lines.push(`  ${a} -->|${e.kind}| ${b}`);
+      }
+      try { await navigator.clipboard.writeText(lines.join('\n')); showToast('Copied Mermaid graph diagram'); } catch {}
+    });
+
+    // Dry-Run Distill Preview Modal (0 LLM calls)
+    $('ds-preview-btn').addEventListener('click', async () => {
+      $('modal-preview').classList.add('open');
+      $('preview-output').innerHTML = '<div class="empty mono">Calculating hot Core groups &amp; nearest neighbors…</div>';
+      try {
+        const p = await api('/v1/distill/preview', { method: 'POST', body: JSON.stringify({ bucket: state.bucket }) });
+        $('preview-output').innerHTML = `
+          <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:14px;">
+            <div class="stat-block"><div class="mono muted">Hot Chunks</div><div class="stat-big" style="font-size:18px;">${p.total_hot_chunks}</div></div>
+            <div class="stat-block"><div class="mono muted">NN Neighbors</div><div class="stat-big" style="font-size:18px; color:var(--teal);">+${p.total_neighbor_chunks}</div></div>
+            <div class="stat-block"><div class="mono muted">Est. Tokens</div><div class="stat-big" style="font-size:18px;">~${p.total_estimated_tokens}</div></div>
+            <div class="stat-block"><div class="mono muted">Fading to Shed</div><div class="stat-big" style="font-size:18px; color:var(--fading);">${p.fading_to_shed}</div></div>
+          </div>
+          <div class="mono muted" style="margin-bottom:10px;">Extractor: <strong style="color:var(--ink);">${esc(p.extractor)}</strong> · ${p.groups.length} batch call${p.groups.length === 1 ? '' : 's'}</div>
+          ${p.groups.length ? p.groups.map((g, i) => `
+            <div style="border:1px solid var(--border-soft); border-radius:8px; padding:10px 12px; margin-bottom:6px; display:flex; justify-content:space-between; gap:10px; align-items:center;">
+              <div>
+                <div class="mono" style="font-weight:600;">Group #${i + 1} · ${g.keys.map(esc).join(', ')}</div>
+                <div class="mono muted" style="font-size:11px;">${g.hot_span_ids.length} hot + ${g.neighbor_span_ids.length} nearest-neighbor chunk(s)</div>
+              </div>
+              <span class="badge derived">~${g.estimated_tokens} tok</span>
+            </div>
+          `).join('') : '<div class="empty">No uncovered hot Core chunks queued right now.</div>'}
+        `;
+      } catch (err) {
+        $('preview-output').innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    });
+
+    // Embedder Quick Presets (Ollama nomic-embed-text & OpenAI)
+    if ($('emb-preset-ollama')) $('emb-preset-ollama').addEventListener('click', () => {
+      $('emb-url').value = 'http://127.0.0.1:11434/v1';
+      $('emb-model').value = 'nomic-embed-text:latest';
+      $('emb-key').value = '';
+    });
+    if ($('emb-preset-openai')) $('emb-preset-openai').addEventListener('click', () => {
+      $('emb-url').value = 'https://api.openai.com/v1';
+      $('emb-model').value = 'text-embedding-3-small';
+    });
   </script>
 </body>
 </html>

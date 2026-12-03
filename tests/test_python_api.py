@@ -371,3 +371,34 @@ def test_agent_get_more_graph_and_snapshots(tmp_path: Path) -> None:
     assert restored.vitality > 0.4
 
 
+def test_python_agent_integrations_langgraph_openai_retriever(tmp_path: Path) -> None:
+    from ruminex.integrations import RuminexMemory
+
+    store = MemoryStore.open(tmp_path / "integrations_store")
+    mem = RuminexMemory(store, agent_id="sre-bot", user_id="alice")
+    mem.remember("policies/sla.md", "# SLA\n\nP1 incidents must be acknowledged within 5 minutes.")
+    mem.save_turn(
+        "sess-1",
+        "What is our P1 acknowledgement SLA?",
+        "P1 incidents must be acknowledged within 5 minutes.",
+        auto_distill=True,
+    )
+
+    ctx = mem.recall_context("P1 acknowledgement 5 minutes", k=10)
+    assert "5 minutes" in ctx
+
+    docs = mem.as_retriever(top_k=5).invoke("P1 acknowledgement SLA")
+    assert len(docs) >= 1
+    assert any("5 minutes" in d.page_content for d in docs)
+
+    node = mem.as_langgraph_node()
+    out = node({"query": "P1 acknowledgement SLA"})
+    assert "5 minutes" in out["memory_context"]
+
+    tools = mem.as_openai_tools()
+    assert len(tools) == 2
+    recalled = mem.dispatch_tool("ruminex_recall", {"query": "P1 acknowledgement SLA", "top_k": 5})
+    assert "5 minutes" in recalled
+
+
+

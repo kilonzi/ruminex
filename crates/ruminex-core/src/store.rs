@@ -27,15 +27,17 @@ use crate::ruminate::{
 use crate::schema::{compute_schema_hash, project_span_text, validate_schema_fields};
 use crate::types::{
     compute_vitality, validate_bucket, validate_key, BucketGraph, BucketTelemetry,
-    CachedProjection, ChunkRef, ConsolidationCandidate, CoreChunkItem, CreateDerivedMemoryRequest,
-    DistillRunRecord, DistillSchedule, EdgeKind, EpochRecord, EpochSnapshot, ExpandedSpanItem,
+    CachedProjection, ChunkRef, CompactReport, ConsolidationCandidate, CoreChunkItem,
+    CreateDerivedMemoryRequest, DistillPreview, DistillPreviewGroup, DistillRunRecord,
+    DistillSchedule, EdgeKind, EpisodeResult, EpochRecord, EpochSnapshot, ExpandedSpanItem,
     ExpandedSpanWindow, ExtractorConfig, ExtractorInfo, GraphEdge, GraphNode, IndexStatus,
     IndexStatusInfo, LineageView, MemoryTier, Metadata, NeighborItem, NeighborsView,
-    ObjectManifest, ObjectSummary, ObjectVersion, ObjectVersionRecord, ProjectedRow, QueryTrace,
-    RankDelta, RecallHit, RecallOptions, RecallResponse, ReplayDiffReport, ReplayQueryDiff,
-    ReplayQueryResult, ReplayRunReport, ReplaySuiteEntry, RoutingCluster, RuminationMode,
-    RuminationOptions, RuminationRun, SchemaDefinition, SchemaQueryOptions, SchemaQueryResult,
-    SchemaRegistration, SourceRef, SpanRecord, StoreStats, Tier1Memory, TierPolicy, VerifyReport,
+    ObjectManifest, ObjectSummary, ObjectVersion, ObjectVersionRecord, ProjectedRow,
+    PutEpisodeRequest, QueryTrace, RankDelta, RecallHit, RecallOptions, RecallResponse,
+    ReplayDiffReport, ReplayQueryDiff, ReplayQueryResult, ReplayRunReport, ReplaySuiteEntry,
+    RoutingCluster, RuminationMode, RuminationOptions, RuminationRun, SchemaDefinition,
+    SchemaQueryOptions, SchemaQueryResult, SchemaRegistration, SnapshotSummary, SourceRef,
+    SpanRecord, StoreStats, Tier1Memory, TierPolicy, UpdateDerivedMemoryRequest, VerifyReport,
 };
 use crate::vectors::BucketVectorStore;
 
@@ -557,6 +559,9 @@ impl MemoryStore {
             source_refs: req.source_refs.clone(),
             metadata: req.metadata,
             cluster_tags: req.cluster_tags,
+            pinned: false,
+            valid_from_ms: Some(now_ms),
+            valid_until_ms: None,
         };
 
         let mut edges = Vec::with_capacity(req.source_refs.len());
@@ -620,6 +625,269 @@ impl MemoryStore {
         validate_bucket(bucket)?;
         let _guard = self.write_lock.lock();
         self.catalog.restore_tier1_memory(bucket, memory_id)
+    }
+
+    /// Updates an existing Derived Atomic Statement's title, prose, kind, immortal pin lock,
+    /// or bi-temporal validity window, re-embedding cleanly when text changes.
+    pub fn update_memory(
+        &self,
+        bucket: &str,
+        memory_id: &str,
+        req: UpdateDerivedMemoryRequest,
+    ) -> Result<Tier1Memory> {
+        validate_bucket(bucket)?;
+        let _guard = self.write_lock.lock();
+        let mut mem = self
+            .catalog
+            .get_tier1_memory(bucket, memory_id)?
+            .ok_or_else(|| RuminexError::NotFound(format!("memory {bucket}/{memory_id}")))?;
+        let mut text_changed = false;
+        if let Some(t) = req.title {
+            let clean = t.trim().to_string();
+            if !clean.is_empty() {
+                mem.title = clean;
+                text_changed = true;
+            }
+        }
+        if let Some(txt) = req.text {
+            let clean = txt.trim().to_string();
+            if !clean.is_empty() {
+                mem.text = clean.clone();
+                mem.facts = vec![clean.clone()];
+                mem.statement_hash = canonical_statement_hash(&clean);
+                text_changed = true;
+            }
+        }
+        if let Some(k) = req.kind {
+            let clean = k.trim().to_ascii_lowercase();
+            if !clean.is_empty() {
+                mem.kind = clean;
+            }
+        }
+        if let Some(pin) = req.pinned {
+            mem.pinned = pin;
+            if pin && !mem.retired {
+                mem.vitality = 1.0;
+                mem.miss_streak = 0;
+            }
+        }
+        if req.valid_until_ms.is_some() {
+            mem.valid_until_ms = req.valid_until_ms;
+        }
+        if text_changed {
+            let embed_input = format!("{} {}", mem.title, mem.text);
+            mem.embedding = self.current_embedder().embed(&embed_input)?;
+        }
+        self.catalog.insert_tier1_memory(&mem, &[])?;
+        Ok(mem)
+    }
+
+    /// Ingests an agent conversation episode (`episodes/{session_id}.md`) with agent/user/session
+    /// metadata and optionally distills it immediately into Derived Atomic Statements.
+    pub fn put_episode(&self, req: PutEpisodeRequest) -> Result<EpisodeResult> {
+        validate_bucket(&req.bucket)?;
+        if req.session_id.trim().is_empty() || req.turns.is_empty() {
+            return Err(RuminexError::InvalidInput(
+                "episode requires non-empty session_id and at least one turn".to_string(),
+            ));
+        }
+        let mut body = format!("# Episode {}\n\n", req.session_id.trim());
+        for (idx, turn) in req.turns.iter().enumerate() {
+            body.push_str(&format!(
+                "## Turn {} ({})\n\n{}\n\n",
+                idx + 1,
+                turn.role.trim(),
+                turn.content.trim()
+            ));
+        }
+        let mut meta = Metadata::new();
+        meta.insert("type".to_string(), "episode".to_string());
+        meta.insert("session_id".to_string(), req.session_id.trim().to_string());
+        if let Some(ref a) = req.agent_id {
+            if !a.trim().is_empty() {
+                meta.insert("agent_id".to_string(), a.trim().to_string());
+            }
+        }
+        if let Some(ref u) = req.user_id {
+            if !u.trim().is_empty() {
+                meta.insert("user_id".to_string(), u.trim().to_string());
+            }
+        }
+        let key = format!("episodes/{}.md", req.session_id.trim());
+        let ver = self.put_object(&req.bucket, &key, body.as_bytes(), meta.clone(), true)?;
+
+        let distilled = if req.auto_distill {
+            // Heat episode spans once so session-end distillation promotes key claims cleanly
+            let q = req
+                .turns
+                .iter()
+                .rev()
+                .take(3)
+                .map(|t| t.content.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let _ = self.recall(RecallOptions {
+                query: q,
+                bucket: req.bucket.clone(),
+                filters: meta,
+                tier_policy: TierPolicy::IngestedOnly,
+                top_k: 4,
+                ..Default::default()
+            });
+            Some(self.distill(&req.bucket, "session_end", Some(1), None, Some(20), false)?)
+        } else {
+            None
+        };
+
+        Ok(EpisodeResult {
+            version: ver,
+            distilled,
+        })
+    }
+
+    /// Dry-run Distill preview: computes exact hot Core groups + nearest-neighbor expansions,
+    /// estimated LLM token usage, and fading leaves queued to shed — with zero LLM calls.
+    pub fn preview_distill(
+        &self,
+        bucket: &str,
+        min_core_hits: Option<u64>,
+        max_candidates: Option<usize>,
+    ) -> Result<DistillPreview> {
+        validate_bucket(bucket)?;
+        let sched = self.catalog.get_distill_schedule().unwrap_or_default();
+        let min_hits = min_core_hits.unwrap_or(sched.min_core_hits).max(1);
+        let max_cands = max_candidates.unwrap_or(sched.max_candidates).max(1);
+        let existing_t1 = self.catalog.list_tier1_memories(bucket)?;
+        let mut covered_spans: HashSet<String> = HashSet::new();
+        let mut fading_to_shed = 0usize;
+        for mem in &existing_t1 {
+            if !mem.retired && !mem.stale {
+                for sr in &mem.source_refs {
+                    covered_spans.insert(sr.span_id.clone());
+                }
+            }
+            if !mem.retired
+                && !mem.pinned
+                && (mem.stale || mem.vitality < sched.min_vitality)
+            {
+                fading_to_shed += 1;
+            }
+        }
+
+        let hit_stats = self.catalog.list_span_hit_stats(bucket)?;
+        let groups = group_hot_spans(&hit_stats, min_hits, max_cands);
+        let latest_versions = self.catalog.list_latest_version_ids(bucket)?;
+        self.ensure_vector_store(bucket)?;
+
+        let emb_dim = self.current_embedder().dim();
+        let active_core_spans: Vec<SpanRecord> = self
+            .catalog
+            .list_bucket_spans(bucket)?
+            .into_iter()
+            .filter(|s| latest_versions.contains(&s.source_ref.version_id))
+            .collect();
+        let mut active_span_vecs: Vec<(SpanRecord, Vec<f32>)> = Vec::new();
+        let mut span_vec_by_id: HashMap<String, Vec<f32>> = HashMap::new();
+        {
+            let vecs_guard = self.vectors.read();
+            if let Some(vs) = vecs_guard.get(bucket) {
+                for sp in active_core_spans {
+                    let v = if let Some(slot) = sp.vector_slot {
+                        vs.get_vector(slot).unwrap_or_else(|_| vec![0.0; emb_dim])
+                    } else {
+                        vec![0.0; emb_dim]
+                    };
+                    span_vec_by_id.insert(sp.span_id.clone(), v.clone());
+                    active_span_vecs.push((sp, v));
+                }
+            }
+        }
+
+        let mut preview_groups = Vec::new();
+        let mut total_hot = 0usize;
+        let mut total_nb = 0usize;
+        let mut total_tokens = 0usize;
+
+        for group in groups {
+            let mut hot_spans = Vec::new();
+            for st in &group {
+                if covered_spans.contains(&st.span_id) {
+                    continue;
+                }
+                if let Some(sp) = self.catalog.get_span(bucket, &st.span_id)? {
+                    if latest_versions.contains(&sp.source_ref.version_id) {
+                        hot_spans.push(sp);
+                    }
+                }
+            }
+            if hot_spans.is_empty() {
+                continue;
+            }
+            let mut centroid = vec![0.0f32; emb_dim];
+            let mut cn = 0usize;
+            for sp in &hot_spans {
+                if let Some(v) = span_vec_by_id.get(&sp.span_id) {
+                    if v.len() == emb_dim {
+                        for (c, &x) in centroid.iter_mut().zip(v.iter()) {
+                            *c += x;
+                        }
+                        cn += 1;
+                    }
+                }
+            }
+            if cn > 0 {
+                l2_normalize(&mut centroid);
+            }
+            let mut nb_spans = Vec::new();
+            if hot_spans.len() < 4 && cn > 0 {
+                let hot_ids: HashSet<&str> = hot_spans.iter().map(|s| s.span_id.as_str()).collect();
+                let mut nbs: Vec<(f32, &SpanRecord)> = active_span_vecs
+                    .iter()
+                    .filter(|(sp, _)| {
+                        !covered_spans.contains(&sp.span_id) && !hot_ids.contains(sp.span_id.as_str())
+                    })
+                    .filter_map(|(sp, v)| {
+                        let sim = cosine_similarity(&centroid, v);
+                        if sim >= 0.35 { Some((sim, sp)) } else { None }
+                    })
+                    .collect();
+                nbs.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.span_id.cmp(&b.1.span_id)));
+                for (_, sp) in nbs.into_iter().take(4usize.saturating_sub(hot_spans.len())) {
+                    nb_spans.push(sp.clone());
+                }
+            }
+
+            let mut est_chars = 650usize; // system prompt + existing context overhead
+            let mut keys = Vec::new();
+            for sp in hot_spans.iter().chain(nb_spans.iter()) {
+                covered_spans.insert(sp.span_id.clone());
+                est_chars += sp.source_ref.byte_end.saturating_sub(sp.source_ref.byte_start).min(900);
+                if !keys.contains(&sp.source_ref.key) {
+                    keys.push(sp.source_ref.key.clone());
+                }
+            }
+            let est_toks = (est_chars / 4).max(1);
+            total_hot += hot_spans.len();
+            total_nb += nb_spans.len();
+            total_tokens += est_toks;
+            preview_groups.push(DistillPreviewGroup {
+                hot_span_ids: hot_spans.into_iter().map(|s| s.span_id).collect(),
+                neighbor_span_ids: nb_spans.into_iter().map(|s| s.span_id).collect(),
+                keys,
+                estimated_tokens: est_toks,
+            });
+        }
+
+        let ext = self.extractor_info()?;
+        Ok(DistillPreview {
+            bucket: bucket.to_string(),
+            extractor: ext.name,
+            groups: preview_groups,
+            total_hot_chunks: total_hot,
+            total_neighbor_chunks: total_nb,
+            total_estimated_tokens: total_tokens,
+            fading_to_shed,
+        })
     }
 
     pub fn get_distill_schedule(&self) -> Result<DistillSchedule> {
@@ -1367,7 +1635,15 @@ impl MemoryStore {
             let active_t1: Vec<Tier1Memory> = all_t1
                 .into_iter()
                 .filter(|m| {
+                    let temporal_ok = match options.as_of_ms {
+                        Some(t) => {
+                            m.valid_from_ms.map_or(true, |f| t >= f)
+                                && m.valid_until_ms.map_or(true, |u| t <= u)
+                        }
+                        None => true,
+                    };
                     is_tier1_visible_at(m, epoch, is_replay)
+                        && temporal_ok
                         && matches_filters(&m.metadata, &options.filters)
                 })
                 .collect();
@@ -1866,8 +2142,21 @@ impl MemoryStore {
 
         let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
         if is_blended {
-            let mut merged = blended_derived_hits;
-            merged.extend(hits);
+            // Reciprocal Rank Fusion (RRF) calibration across Derived & Core result lists
+            // preserves accuracy ordering while normalizing scale differences between tiers.
+            const RRF_K: f32 = 60.0;
+            let max_rrf = 1.0 / (RRF_K + 1.0);
+            let mut merged = Vec::with_capacity(blended_derived_hits.len() + hits.len());
+            for (rank, mut h) in blended_derived_hits.into_iter().enumerate() {
+                let rrf_norm = (1.0 / (RRF_K + (rank as f32) + 1.0)) / max_rrf;
+                h.score = (0.78 * h.score + 0.22 * rrf_norm * h.confidence).clamp(0.0, 1.0);
+                merged.push(h);
+            }
+            for (rank, mut h) in hits.into_iter().enumerate() {
+                let rrf_norm = (1.0 / (RRF_K + (rank as f32) + 1.0)) / max_rrf;
+                h.score = (0.78 * h.score + 0.22 * rrf_norm * h.score).clamp(0.0, 1.0);
+                merged.push(h);
+            }
             merged.sort_by(|a, b| {
                 b.score
                     .total_cmp(&a.score)
@@ -2021,6 +2310,7 @@ impl MemoryStore {
             hydrate_evidence: false,
             log_replay: false,
             at_epoch: None,
+            as_of_ms: None,
         })?;
 
         // Group candidate hits by (key, version_id) so cache entries are keyed by (version_hash, schema_hash)
@@ -2656,6 +2946,9 @@ impl MemoryStore {
                             source_refs: stmt_refs,
                             metadata: common_meta,
                             cluster_tags,
+                            pinned: false,
+                            valid_from_ms: Some(now_ms),
+                            valid_until_ms: None,
                         });
                     }
                 }
@@ -2844,6 +3137,7 @@ impl MemoryStore {
                     for mut mem in existing_t1 {
                         let vit = compute_vitality(mem.hit_count, mem.miss_streak, mem.stale, mem.retired);
                         if !mem.retired
+                            && !mem.pinned
                             && (mem.stale
                                 || (mem.hit_count == 0
                                     && mem.miss_streak >= options.retire_miss_threshold)
@@ -3068,6 +3362,7 @@ impl MemoryStore {
                 hydrate_evidence: false,
                 log_replay: false,
                 at_epoch: Some(epoch),
+                as_of_ms: None,
             })?;
 
             if !resp.hits.is_empty() {
@@ -3312,6 +3607,172 @@ impl MemoryStore {
             versions_checked,
             bytes_verified: cas_summary.bytes_verified,
             errors,
+        })
+    }
+
+    /// Analyzes live CAS pack utilization vs total on-disk bytes for compaction/GC telemetry.
+    pub fn compact(&self) -> Result<CompactReport> {
+        let verify = self.verify()?;
+        let (pack_segments, total_pack_bytes) = self.cas.read().segment_stats()?;
+        let live_bytes = verify.bytes_verified;
+        let reclaimable_bytes = total_pack_bytes.saturating_sub(live_bytes);
+        Ok(CompactReport {
+            pack_segments,
+            live_chunks: verify.chunks_verified,
+            live_bytes,
+            total_pack_bytes,
+            reclaimable_bytes,
+        })
+    }
+
+    /// Exports a portable single-file `.rmx` archive containing all buckets, latest Core objects,
+    /// Derived Atomic Statements, graph edges, and Distill schedules with BLAKE3 integrity hash.
+    pub fn export_snapshot(&self, output_path: impl AsRef<Path>) -> Result<SnapshotSummary> {
+        use base64::Engine;
+        let buckets = self.list_buckets()?;
+        let mut objects_arr = Vec::new();
+        let mut memories_arr = Vec::new();
+        let mut edges_arr = Vec::new();
+
+        for b in &buckets {
+            for obj in self.list_objects(b)? {
+                if let Ok((ver, bytes)) = self.get_object(b, &obj.key, Some(&obj.latest_version_id)) {
+                    objects_arr.push(serde_json::json!({
+                        "bucket": b,
+                        "key": obj.key,
+                        "metadata": obj.metadata,
+                        "version_id": ver.version_id,
+                        "data_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
+                    }));
+                }
+            }
+            for m in self.list_memories(b, true)? {
+                memories_arr.push(serde_json::to_value(&m)?);
+            }
+            for e in self.catalog.list_bucket_edges(b)? {
+                edges_arr.push(serde_json::to_value(&e)?);
+            }
+        }
+        let schedules = self.list_distill_schedules()?;
+
+        let payload = serde_json::json!({
+            "format_version": 1,
+            "exported_at_ms": Utc::now().timestamp_millis(),
+            "buckets": buckets,
+            "objects": objects_arr,
+            "memories": memories_arr,
+            "edges": edges_arr,
+            "schedules": schedules,
+        });
+        let payload_json = serde_json::to_string(&payload)?;
+        let blake3_hex = blake3::hash(payload_json.as_bytes()).to_hex().to_string();
+        let envelope = serde_json::json!({
+            "magic": "RUMINEX_RMX_V1",
+            "blake3": blake3_hex,
+            "payload_json": payload_json,
+        });
+        let encoded = serde_json::to_vec_pretty(&envelope)?;
+        fs::write(output_path.as_ref(), &encoded)?;
+
+        Ok(SnapshotSummary {
+            format_version: 1,
+            buckets: buckets.len(),
+            objects: objects_arr.len(),
+            memories: memories_arr.len(),
+            edges: edges_arr.len(),
+            schedules: schedules.len(),
+            bytes: encoded.len(),
+        })
+    }
+
+    /// Restores a portable `.rmx` archive into this store, verifying its BLAKE3 checksum first.
+    pub fn import_snapshot(&self, input_path: impl AsRef<Path>) -> Result<SnapshotSummary> {
+        use base64::Engine;
+        let raw = fs::read(input_path.as_ref())?;
+        let env: serde_json::Value = serde_json::from_slice(&raw)?;
+        if env.get("magic").and_then(|v| v.as_str()) != Some("RUMINEX_RMX_V1") {
+            return Err(RuminexError::InvalidInput(
+                "invalid .rmx snapshot magic header".to_string(),
+            ));
+        }
+        let payload_json = env
+            .get("payload_json")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| RuminexError::InvalidInput("missing snapshot payload_json".to_string()))?;
+        let actual_hash = blake3::hash(payload_json.as_bytes()).to_hex().to_string();
+        if let Some(expected) = env.get("blake3").and_then(|v| v.as_str()) {
+            if expected != actual_hash {
+                return Err(RuminexError::CorruptData(
+                    "snapshot blake3 checksum mismatch".to_string(),
+                ));
+            }
+        }
+        let payload: serde_json::Value = serde_json::from_str(payload_json)?;
+
+        let mut obj_count = 0usize;
+        if let Some(objs) = payload.get("objects").and_then(|v| v.as_array()) {
+            for o in objs {
+                let bucket = o.get("bucket").and_then(|v| v.as_str()).unwrap_or("default");
+                let key = o.get("key").and_then(|v| v.as_str()).unwrap_or("");
+                let b64 = o.get("data_base64").and_then(|v| v.as_str()).unwrap_or("");
+                let meta: Metadata = o
+                    .get("metadata")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                if !key.is_empty() {
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(b64)
+                        .map_err(|e| RuminexError::InvalidInput(format!("bad snapshot base64: {e}")))?;
+                    self.put_object(bucket, key, &bytes, meta, true)?;
+                    obj_count += 1;
+                }
+            }
+        }
+        let mut mem_count = 0usize;
+        if let Some(mems) = payload.get("memories").and_then(|v| v.as_array()) {
+            for mv in mems {
+                if let Ok(mem) = serde_json::from_value::<Tier1Memory>(mv.clone()) {
+                    self.catalog.insert_tier1_memory(&mem, &[])?;
+                    mem_count += 1;
+                }
+            }
+        }
+        let mut edge_count = 0usize;
+        if let Some(edges) = payload.get("edges").and_then(|v| v.as_array()) {
+            for ev in edges {
+                if let Ok(edge) = serde_json::from_value::<GraphEdge>(ev.clone()) {
+                    let dummy = self.catalog.get_tier1_memory(&edge.bucket, &edge.from_id)?;
+                    if let Some(m) = dummy {
+                        self.catalog.insert_tier1_memory(&m, &[edge])?;
+                        edge_count += 1;
+                    }
+                }
+            }
+        }
+        let mut sch_count = 0usize;
+        if let Some(scheds) = payload.get("schedules").and_then(|v| v.as_array()) {
+            for sv in scheds {
+                if let Ok(sch) = serde_json::from_value::<DistillSchedule>(sv.clone()) {
+                    let _ = self.catalog.upsert_distill_schedule(sch);
+                    sch_count += 1;
+                }
+            }
+        }
+
+        let buckets = payload
+            .get("buckets")
+            .and_then(|v| v.as_array())
+            .map(|a| a.len())
+            .unwrap_or(1);
+        Ok(SnapshotSummary {
+            format_version: 1,
+            buckets,
+            objects: obj_count,
+            memories: mem_count,
+            edges: edge_count,
+            schedules: sch_count,
+            bytes: raw.len(),
         })
     }
 

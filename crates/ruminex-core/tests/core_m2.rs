@@ -1253,3 +1253,159 @@ fn blended_search_dedup_k10_and_nearest_neighbor_distill() {
         h.tier == MemoryTier::Ingested && h.source_refs.iter().any(|sr| sr.key == "docs/coffee.md")
     }));
 }
+
+#[test]
+fn wave2_hnsw_code_chunker_episodes_bitemporal_pin_preview_and_snapshots() {
+    use ruminex_core::{
+        vectors::BucketVectorStore, EpisodeTurn, PutEpisodeRequest, UpdateDerivedMemoryRequest,
+    };
+
+    let dir = TempDir::new().unwrap();
+    let store = MemoryStore::init(dir.path()).unwrap();
+
+    // 1. Code-aware structural chunking, HTML sections, and CSV row-group chunking
+    let v_rs = store
+        .put_object(
+            "default",
+            "src/auth.rs",
+            b"pub struct TokenCache {\n    ttl_secs: u64,\n}\n\npub fn validate_jwt(token: &str) -> bool {\n    !token.is_empty()\n}\n",
+            Metadata::new(),
+            true,
+        )
+        .unwrap();
+    let rs_spans = store
+        .get_spans("default", "src/auth.rs", Some(&v_rs.version_id))
+        .unwrap();
+    assert!(rs_spans.len() >= 2, "expected Rust struct & fn split");
+    assert!(rs_spans
+        .iter()
+        .any(|s| s.section.as_deref().unwrap_or("").contains("validate_jwt")));
+
+    let v_html = store
+        .put_object(
+            "default",
+            "docs/guide.html",
+            b"<h1>Architecture</h1>\n<p>Ruminex separates Derived and Core.</p>\n<h2>Grounding</h2>\n<p>Exact byte offsets verify claims.</p>\n",
+            Metadata::new(),
+            true,
+        )
+        .unwrap();
+    let html_spans = store
+        .get_spans("default", "docs/guide.html", Some(&v_html.version_id))
+        .unwrap();
+    assert_eq!(html_spans.len(), 2);
+
+    let v_csv = store
+        .put_object(
+            "default",
+            "data/slas.csv",
+            b"service,tier,p99_ms\npayments-api,P1,120\nsearch-indexer,P2,250\n",
+            Metadata::new(),
+            true,
+        )
+        .unwrap();
+    let csv_spans = store
+        .get_spans("default", "data/slas.csv", Some(&v_csv.version_id))
+        .unwrap();
+    assert!(csv_spans[0]
+        .section
+        .as_deref()
+        .unwrap_or("")
+        .starts_with("CSV:"));
+
+    // 2. Pure-Rust HNSW/NSW ANN search over >256 vectors
+    let vdir = TempDir::new().unwrap();
+    let mut vs = BucketVectorStore::open(vdir.path(), "bench", 32).unwrap();
+    let mut batch = Vec::new();
+    for i in 0..300usize {
+        let mut v = vec![0.0f32; 32];
+        v[i % 32] = 1.0;
+        v[(i * 7) % 32] += 0.25;
+        let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        for x in &mut v {
+            *x /= norm;
+        }
+        batch.push(v);
+    }
+    vs.append_batch(&batch).unwrap();
+    let ann = vs.search_ann(&batch[42], 5, 48).unwrap();
+    assert!(!ann.is_empty());
+    assert!(ann[0].1 >= 0.99, "expected near-exact match from HNSW/NSW");
+
+    // 3. Episodic session API + auto_distill + immortal pin lock + inline edit + bi-temporal as_of_ms
+    let ep = store
+        .put_episode(PutEpisodeRequest {
+            bucket: "default".to_string(),
+            session_id: "sess-101".to_string(),
+            agent_id: Some("sre-agent".to_string()),
+            user_id: Some("alice".to_string()),
+            turns: vec![
+                EpisodeTurn {
+                    role: "user".to_string(),
+                    content: "What is our P1 incident acknowledgement SLA?".to_string(),
+                    ts_ms: None,
+                },
+                EpisodeTurn {
+                    role: "assistant".to_string(),
+                    content: "All P1 production incidents must be acknowledged within 5 minutes by the on-call SRE.".to_string(),
+                    ts_ms: None,
+                },
+            ],
+            auto_distill: true,
+        })
+        .unwrap();
+    assert!(ep.distilled.is_some());
+    let mems = store.list_memories("default", false).unwrap();
+    assert!(!mems.is_empty());
+    let mid = mems[0].memory_id.clone();
+
+    let edited = store
+        .update_memory(
+            "default",
+            &mid,
+            UpdateDerivedMemoryRequest {
+                title: Some("P1 On-Call SLA".to_string()),
+                text: Some("All P1 incidents require SRE acknowledgement within 5 minutes.".to_string()),
+                kind: Some("policy".to_string()),
+                pinned: Some(true),
+                valid_until_ms: Some(chrono::Utc::now().timestamp_millis() + 60_000),
+            },
+        )
+        .unwrap();
+    assert!(edited.pinned);
+    assert_eq!(edited.title, "P1 On-Call SLA");
+    assert_eq!(edited.vitality, 1.0);
+
+    // Bi-temporal query far in the future excludes expired statement
+    let future = store
+        .recall(RecallOptions {
+            query: "P1 SRE acknowledgement 5 minutes".to_string(),
+            bucket: "default".to_string(),
+            tier_policy: TierPolicy::DerivedOnly,
+            as_of_ms: Some(chrono::Utc::now().timestamp_millis() + 9_999_999),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(
+        !future.hits.iter().any(|h| h.id == mid),
+        "expired statement {mid} must be excluded by bi-temporal as_of_ms filter"
+    );
+
+    // Dry-run Distill preview & Compact report
+    let preview = store.preview_distill("default", Some(1), Some(20)).unwrap();
+    assert_eq!(preview.bucket, "default");
+    let compact = store.compact().unwrap();
+    assert!(compact.live_chunks >= 1);
+
+    // 4. Portable .rmx snapshot export & restore into a fresh store
+    let rmx_path = dir.path().join("backup.rmx");
+    let exp = store.export_snapshot(&rmx_path).unwrap();
+    assert!(exp.objects >= 4);
+    assert!(exp.memories >= 1);
+
+    let dir2 = TempDir::new().unwrap();
+    let store2 = MemoryStore::init(dir2.path()).unwrap();
+    let imp = store2.import_snapshot(&rmx_path).unwrap();
+    assert_eq!(imp.objects, exp.objects);
+    assert!(store2.verify().unwrap().ok);
+}

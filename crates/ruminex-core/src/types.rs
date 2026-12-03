@@ -140,6 +140,7 @@ pub enum EdgeKind {
     RelatesTo,
     RefinedBy,
     Supersedes,
+    Contradicts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,6 +320,93 @@ pub struct Tier1Memory {
     pub metadata: Metadata,
     #[serde(default)]
     pub cluster_tags: Vec<String>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub valid_from_ms: Option<i64>,
+    #[serde(default)]
+    pub valid_until_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UpdateDerivedMemoryRequest {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub pinned: Option<bool>,
+    #[serde(default)]
+    pub valid_until_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpisodeTurn {
+    pub role: String,
+    pub content: String,
+    #[serde(default)]
+    pub ts_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PutEpisodeRequest {
+    #[serde(default = "default_distill_bucket")]
+    pub bucket: String,
+    pub session_id: String,
+    #[serde(default)]
+    pub agent_id: Option<String>,
+    #[serde(default)]
+    pub user_id: Option<String>,
+    pub turns: Vec<EpisodeTurn>,
+    #[serde(default)]
+    pub auto_distill: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EpisodeResult {
+    pub version: ObjectVersion,
+    pub distilled: Option<DistillRunRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DistillPreviewGroup {
+    pub hot_span_ids: Vec<String>,
+    pub neighbor_span_ids: Vec<String>,
+    pub keys: Vec<String>,
+    pub estimated_tokens: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DistillPreview {
+    pub bucket: String,
+    pub extractor: String,
+    pub groups: Vec<DistillPreviewGroup>,
+    pub total_hot_chunks: usize,
+    pub total_neighbor_chunks: usize,
+    pub total_estimated_tokens: usize,
+    pub fading_to_shed: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactReport {
+    pub pack_segments: usize,
+    pub live_chunks: usize,
+    pub live_bytes: u64,
+    pub total_pack_bytes: u64,
+    pub reclaimable_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SnapshotSummary {
+    pub format_version: u32,
+    pub buckets: usize,
+    pub objects: usize,
+    pub memories: usize,
+    pub edges: usize,
+    pub schedules: usize,
+    pub bytes: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -746,6 +834,8 @@ pub struct RecallOptions {
     pub log_replay: bool,
     #[serde(default)]
     pub at_epoch: Option<u64>,
+    #[serde(default)]
+    pub as_of_ms: Option<i64>,
 }
 
 fn default_min_confidence() -> f32 {
@@ -769,6 +859,7 @@ impl Default for RecallOptions {
             hydrate_evidence: false,
             log_replay: false,
             at_epoch: None,
+            as_of_ms: None,
         }
     }
 }
@@ -1310,6 +1401,10 @@ fn default_schedule_name() -> String {
     "Nightly Distill".to_string()
 }
 
+fn default_distill_mode() -> String {
+    "demand_nn".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DistillSchedule {
     #[serde(default = "default_schedule_id")]
@@ -1320,6 +1415,8 @@ pub struct DistillSchedule {
     pub enabled: bool,
     #[serde(default = "default_distill_cadence")]
     pub cadence: String, // "nightly" | "every_6h" | "hourly" | "weekly" | "manual"
+    #[serde(default = "default_distill_mode")]
+    pub mode: String, // "demand_nn" | "eager_on_ingest" | "session_end"
     #[serde(default = "default_distill_hour")]
     pub run_at_hour_utc: u8,
     #[serde(default)]
@@ -1348,6 +1445,7 @@ impl Default for DistillSchedule {
             name: default_schedule_name(),
             enabled: true,
             cadence: "nightly".to_string(),
+            mode: default_distill_mode(),
             run_at_hour_utc: 2,
             run_at_minute: 0,
             bucket: "default".to_string(),

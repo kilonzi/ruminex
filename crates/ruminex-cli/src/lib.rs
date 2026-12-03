@@ -14,7 +14,7 @@ use ruminex_core::{
     RuminationOptions, SchemaFieldSpec, SchemaQueryOptions, SchemaRegistration, TierPolicy,
     DEFAULT_EMBEDDING_DIM,
 };
-use ruminex_server::{run_server_blocking, ServerConfig};
+use ruminex_server::{proxy::{run_proxy_blocking, ProxyConfig}, run_server_blocking, ServerConfig};
 use walkdir::WalkDir;
 
 #[derive(Debug, Parser)]
@@ -124,6 +124,46 @@ enum Commands {
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
+    },
+    /// Run a drop-in OpenAI-compatible local memory proxy that auto-injects Ruminex memory
+    Proxy {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long, default_value = "127.0.0.1:7421")]
+        bind: SocketAddr,
+        #[arg(long, default_value = "http://127.0.0.1:11434/v1")]
+        upstream: String,
+        #[arg(long, default_value = "default")]
+        bucket: String,
+        #[arg(long, default_value_t = 8)]
+        top_k: usize,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        auto_ingest: bool,
+    },
+    /// Export a portable single-file .rmx snapshot with BLAKE3 integrity verification
+    Snapshot {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Restore a portable .rmx snapshot archive into a store
+    Restore {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Analyze CAS pack segment utilization and reclaimable bytes
+    Compact {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        json: bool,
     },
     /// Ingest a file or directory of files into a bucket
     Put {
@@ -554,6 +594,72 @@ fn execute(cli: Cli) -> Result<(), String> {
             let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
             mcp::run_mcp_stdio(&store, &bucket)
         }
+        Commands::Proxy {
+            path,
+            bind,
+            upstream,
+            bucket,
+            top_k,
+            auto_ingest,
+        } => {
+            let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
+            run_proxy_blocking(
+                Arc::new(store),
+                ProxyConfig {
+                    bind,
+                    upstream,
+                    bucket,
+                    top_k,
+                    auto_ingest,
+                },
+            )
+        }
+        Commands::Snapshot { path, output, json } => {
+            let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
+            let summary = store.export_snapshot(&output).map_err(|e| e.to_string())?;
+            if json {
+                print_json(&summary)?;
+            } else {
+                println!(
+                    "Snapshot exported to {} (objects={}, memories={}, edges={}, bytes={})",
+                    output.display(),
+                    summary.objects,
+                    summary.memories,
+                    summary.edges,
+                    summary.bytes
+                );
+            }
+            Ok(())
+        }
+        Commands::Restore { path, input, json } => {
+            let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
+            let summary = store.import_snapshot(&input).map_err(|e| e.to_string())?;
+            if json {
+                print_json(&summary)?;
+            } else {
+                println!(
+                    "Snapshot restored from {} (objects={}, memories={}, edges={})",
+                    input.display(),
+                    summary.objects,
+                    summary.memories,
+                    summary.edges
+                );
+            }
+            Ok(())
+        }
+        Commands::Compact { path, json } => {
+            let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
+            let rep = store.compact().map_err(|e| e.to_string())?;
+            if json {
+                print_json(&rep)?;
+            } else {
+                println!(
+                    "Compact report: segments={}, live_chunks={}, live_bytes={}, total_pack_bytes={}, reclaimable_bytes={}",
+                    rep.pack_segments, rep.live_chunks, rep.live_bytes, rep.total_pack_bytes, rep.reclaimable_bytes
+                );
+            }
+            Ok(())
+        }
         Commands::Put {
             path,
             bucket,
@@ -789,6 +895,7 @@ fn execute(cli: Cli) -> Result<(), String> {
                     hydrate_evidence: hydrate,
                     log_replay,
                     at_epoch: epoch,
+                    as_of_ms: None,
                 })
                 .map_err(|e| e.to_string())?;
 

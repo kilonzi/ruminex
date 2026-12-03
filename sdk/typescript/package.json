@@ -1,0 +1,23 @@
+{
+  "name": "@ruminex/client",
+  "version": "0.1.0",
+  "description": "TypeScript/JavaScript client for Ruminex — local-first Rust agentic memory & hybrid retrieval engine",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "Apache-2.0",
+  "keywords": ["ai-agents", "memory", "rag", "mcp", "ruminex", "hybrid-search"],
+  "engines": {
+    "node": ">=18"
+  }
+}

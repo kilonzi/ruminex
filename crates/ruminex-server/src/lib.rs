@@ -1,3 +1,5 @@
+pub mod proxy;
+
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::net::SocketAddr;
@@ -16,8 +18,9 @@ use futures_util::stream;
 use parking_lot::Mutex;
 use ruminex_core::{
     CreateDerivedMemoryRequest, DistillRunRecord, DistillSchedule, EmbedderConfig, EmbedderInfo,
-    ExtractorConfig, ExtractorInfo, MemoryStore, Metadata, RecallOptions, ReplaySuiteEntry,
-    RuminationOptions, RuminexError, SchemaQueryOptions, SchemaRegistration, TierPolicy,
+    EpisodeResult, ExtractorConfig, ExtractorInfo, MemoryStore, Metadata, PutEpisodeRequest,
+    RecallOptions, ReplaySuiteEntry, RuminationOptions, RuminexError, SchemaQueryOptions,
+    SchemaRegistration, TierPolicy, UpdateDerivedMemoryRequest,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -128,6 +131,16 @@ enum WriteCmd {
     SeedDemo {
         bucket: String,
         reply: oneshot::Sender<ruminex_core::Result<serde_json::Value>>,
+    },
+    UpdateMemory {
+        bucket: String,
+        memory_id: String,
+        req: UpdateDerivedMemoryRequest,
+        reply: oneshot::Sender<ruminex_core::Result<ruminex_core::Tier1Memory>>,
+    },
+    PutEpisode {
+        req: PutEpisodeRequest,
+        reply: oneshot::Sender<ruminex_core::Result<EpisodeResult>>,
     },
 }
 
@@ -313,6 +326,19 @@ impl AppState {
                             let res = seed_demo_bucket(&writer_store, &bucket);
                             let _ = reply.send(res);
                         }
+                        WriteCmd::UpdateMemory {
+                            bucket,
+                            memory_id,
+                            req,
+                            reply,
+                        } => {
+                            let res = writer_store.update_memory(&bucket, &memory_id, req);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::PutEpisode { req, reply } => {
+                            let res = writer_store.put_episode(req);
+                            let _ = reply.send(res);
+                        }
                     }
                 }
             })
@@ -375,6 +401,9 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/distill/runs", get(handle_list_distill_runs))
         .route("/distill/run", post(handle_run_distill))
+        .route("/distill/preview", post(handle_distill_preview))
+        .route("/episodes", post(handle_put_episode))
+        .route("/compact", post(handle_compact))
         .route(
             "/extractor",
             get(handle_get_extractor).post(handle_set_extractor),
@@ -382,6 +411,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/candidates/{bucket}", get(handle_candidates))
         .route("/memories", post(handle_create_memory))
         .route("/memories/{bucket}", get(handle_list_memories))
+        .route(
+            "/memories/{bucket}/{memory_id}",
+            axum::routing::patch(handle_update_memory),
+        )
         .route(
             "/memories/{bucket}/{memory_id}/retire",
             post(handle_retire_memory),
@@ -401,6 +434,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/", get(handle_ui))
         .route("/ui", get(handle_ui))
         .route("/health", get(handle_health))
+        .route("/metrics", get(handle_metrics))
         .nest("/v1", api_routes)
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -444,25 +478,45 @@ async fn auth_middleware(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    if let Some(ref expected) = state.token {
-        let header_ok = req
+    // Optional multi-tenant scoped API keys via RUMINEX_API_KEYS="tok_ro:read:default,tok_rw:write:*"
+    let scoped_keys = std::env::var("RUMINEX_API_KEYS").ok().filter(|s| !s.trim().is_empty());
+    if state.token.is_some() || scoped_keys.is_some() {
+        let presented = req
             .headers()
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.strip_prefix("Bearer "))
-            .map(|tok| tok == expected)
-            .unwrap_or(false);
-        let query_ok = req
-            .uri()
-            .query()
-            .and_then(|q| {
-                q.split('&')
-                    .find_map(|kv| kv.strip_prefix("token="))
-            })
-            .map(|tok| tok == expected)
-            .unwrap_or(false);
-        if !header_ok && !query_ok {
-            return error_response(StatusCode::UNAUTHORIZED, "unauthorized: invalid or missing bearer token");
+            .map(|s| s.to_string())
+            .or_else(|| {
+                req.uri()
+                    .query()
+                    .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("token=")))
+                    .map(|s| s.to_string())
+            });
+        let master_ok = match (&state.token, &presented) {
+            (Some(exp), Some(tok)) => tok == exp,
+            _ => false,
+        };
+        let mut scoped_ok = false;
+        if let (Some(ref rules), Some(ref tok)) = (&scoped_keys, &presented) {
+            let is_write = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS")
+                && !req.uri().path().ends_with("/recall");
+            for rule in rules.split(',') {
+                let parts: Vec<&str> = rule.trim().split(':').collect();
+                if parts.len() >= 2 && parts[0] == tok {
+                    let scope = parts[1];
+                    if scope == "admin" || scope == "write" || (!is_write && scope == "read") {
+                        scoped_ok = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !master_ok && !scoped_ok {
+            return error_response(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized: invalid or missing bearer token",
+            );
         }
     }
     next.run(req).await
@@ -1556,6 +1610,161 @@ fn seed_demo_bucket(store: &MemoryStore, bucket: &str) -> ruminex_core::Result<s
         "derived_stale": stats.tier1_stale_count,
         "promoted": run1.promoted_count + run2.promoted_count
     }))
+}
+
+async fn handle_metrics(State(state): State<AppState>) -> Response {
+    let store = Arc::clone(&state.store);
+    match tokio::task::spawn_blocking(move || store.stats()).await {
+        Ok(Ok(s)) => {
+            let body = format!(
+                "# HELP ruminex_objects_total Total Core objects\n\
+                 # TYPE ruminex_objects_total gauge\n\
+                 ruminex_objects_total {}\n\
+                 # HELP ruminex_spans_total Total Core chunks\n\
+                 # TYPE ruminex_spans_total gauge\n\
+                 ruminex_spans_total {}\n\
+                 # HELP ruminex_derived_active Total active Derived Atomic Statements\n\
+                 # TYPE ruminex_derived_active gauge\n\
+                 ruminex_derived_active {}\n\
+                 # HELP ruminex_derived_stale Total stale/fading Derived statements\n\
+                 # TYPE ruminex_derived_stale gauge\n\
+                 ruminex_derived_stale {}\n\
+                 # HELP ruminex_derived_retired Total shed Derived leaves\n\
+                 # TYPE ruminex_derived_retired gauge\n\
+                 ruminex_derived_retired {}\n\
+                 # HELP ruminex_recalls_total Total recall queries\n\
+                 # TYPE ruminex_recalls_total counter\n\
+                 ruminex_recalls_total {}\n\
+                 # HELP ruminex_derived_hits_total Total Derived hits\n\
+                 # TYPE ruminex_derived_hits_total counter\n\
+                 ruminex_derived_hits_total {}\n\
+                 # HELP ruminex_core_hits_total Total Core hits\n\
+                 # TYPE ruminex_core_hits_total counter\n\
+                 ruminex_core_hits_total {}\n\
+                 # HELP ruminex_candidates_pruned_total Total pruned Core candidates\n\
+                 # TYPE ruminex_candidates_pruned_total counter\n\
+                 ruminex_candidates_pruned_total {}\n\
+                 # HELP ruminex_pack_bytes_total Core CAS pack bytes on disk\n\
+                 # TYPE ruminex_pack_bytes_total gauge\n\
+                 ruminex_pack_bytes_total {}\n\
+                 # HELP ruminex_derived_bytes_total Derived memory bytes\n\
+                 # TYPE ruminex_derived_bytes_total gauge\n\
+                 ruminex_derived_bytes_total {}\n",
+                s.object_count,
+                s.span_count,
+                s.tier1_active_count,
+                s.tier1_stale_count,
+                s.tier1_retired_count,
+                s.total_recalls,
+                s.tier1_hits,
+                s.tier2_hits,
+                s.total_pruned_candidates,
+                s.pack_bytes_on_disk,
+                s.tier1_bytes
+            );
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/plain; version=0.0.4")],
+                body,
+            )
+                .into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn handle_update_memory(
+    State(state): State<AppState>,
+    AxumPath((bucket, memory_id)): AxumPath<(String, String)>,
+    Json(req): Json<UpdateDerivedMemoryRequest>,
+) -> Response {
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::UpdateMemory {
+            bucket,
+            memory_id,
+            req,
+            reply,
+        })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(mem)) => {
+            state.emit_event(
+                "update",
+                &mem.bucket,
+                format!("Updated statement \"{}\" (pinned={})", mem.title, mem.pinned),
+                serde_json::json!({ "memory_id": mem.memory_id, "pinned": mem.pinned }),
+            );
+            Json(mem).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+async fn handle_put_episode(
+    State(state): State<AppState>,
+    Json(req): Json<PutEpisodeRequest>,
+) -> Response {
+    let session = req.session_id.clone();
+    let bucket = req.bucket.clone();
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::PutEpisode { req, reply })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(res)) => {
+            state.emit_event(
+                "ingest",
+                &bucket,
+                format!("Recorded episode '{session}' ({} chunks)", res.version.span_count),
+                serde_json::json!({ "session_id": session, "key": res.version.key }),
+            );
+            (StatusCode::CREATED, Json(res)).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+#[derive(Deserialize)]
+struct DistillPreviewBody {
+    #[serde(default = "default_bucket")]
+    bucket: String,
+    #[serde(default)]
+    min_core_hits: Option<u64>,
+    #[serde(default)]
+    max_candidates: Option<usize>,
+}
+
+async fn handle_distill_preview(
+    State(state): State<AppState>,
+    body: Option<Json<DistillPreviewBody>>,
+) -> Response {
+    let b = body.map(|x| x.0).unwrap_or(DistillPreviewBody {
+        bucket: default_bucket(),
+        min_core_hits: None,
+        max_candidates: None,
+    });
+    let store = Arc::clone(&state.store);
+    run_blocking_json(move || store.preview_distill(&b.bucket, b.min_core_hits, b.max_candidates))
+        .await
+}
+
+async fn handle_compact(State(state): State<AppState>) -> Response {
+    let store = Arc::clone(&state.store);
+    run_blocking_json(move || store.compact()).await
 }
 
 async fn handle_get_extractor(State(state): State<AppState>) -> Response {

@@ -101,8 +101,17 @@ pub fn extract_spans(key: &str, data: &[u8]) -> ExtractOutcome {
 
     let raw_ranges = match content_type.as_str() {
         "text/markdown" => split_markdown(text, DEFAULT_MAX_SPAN_BYTES),
-        "application/x-ndjson" => split_lines_grouped(text, DEFAULT_MAX_SPAN_BYTES),
-        "application/json" => split_lines_grouped(text, DEFAULT_MAX_SPAN_BYTES),
+        "application/x-ndjson" | "application/json" => {
+            split_lines_grouped(text, DEFAULT_MAX_SPAN_BYTES)
+        }
+        "text/x-html" | "text/x-xml" => split_html_sections(text, DEFAULT_MAX_SPAN_BYTES),
+        "text/x-rs" | "text/x-py" | "text/x-ts" | "text/x-tsx" | "text/x-js" | "text/x-jsx"
+        | "text/x-go" | "text/x-java" => split_code_symbols(text, DEFAULT_MAX_SPAN_BYTES),
+        _ if key.to_ascii_lowercase().ends_with(".csv")
+            || key.to_ascii_lowercase().ends_with(".tsv") =>
+        {
+            split_csv_groups(text, DEFAULT_MAX_SPAN_BYTES)
+        }
         _ => split_paragraphs(text, DEFAULT_MAX_SPAN_BYTES),
     };
 
@@ -402,4 +411,159 @@ fn trim_byte_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
     } else {
         (new_start, new_end)
     }
+}
+
+/// Code-aware structural chunker splitting source files along top-level function, class,
+/// struct, impl, interface, and export symbol boundaries while preserving exact byte offsets.
+fn split_code_symbols(text: &str, max_bytes: usize) -> Vec<(usize, usize, Option<String>)> {
+    let mut blocks: Vec<(usize, usize, Option<String>)> = Vec::new();
+    let mut cur_start = 0usize;
+    let mut cur_sym: Option<String> = None;
+    let mut pos = 0usize;
+
+    for line in text.split_inclusive('\n') {
+        if let Some(sym) = detect_code_symbol(line) {
+            if pos > cur_start && !text[cur_start..pos].trim().is_empty() {
+                blocks.push((cur_start, pos, cur_sym.clone()));
+            }
+            cur_start = pos;
+            cur_sym = Some(sym);
+        }
+        pos += line.len();
+    }
+    if cur_start < text.len() && !text[cur_start..].trim().is_empty() {
+        blocks.push((cur_start, text.len(), cur_sym));
+    }
+
+    let mut out = Vec::new();
+    for (s, e, sym) in blocks {
+        let (ts, te) = trim_byte_bounds(text, s, e);
+        if te <= ts {
+            continue;
+        }
+        if te - ts <= max_bytes {
+            out.push((ts, te, sym));
+        } else {
+            for (rel_s, rel_e, _) in split_lines_grouped(&text[ts..te], max_bytes) {
+                out.push((ts + rel_s, ts + rel_e, sym.clone()));
+            }
+        }
+    }
+    out
+}
+
+fn detect_code_symbol(line: &str) -> Option<String> {
+    // Only split on top-level or lightly indented declarations (<= 4 spaces)
+    let indent = line.bytes().take_while(|&b| b == b' ' || b == b'\t').count();
+    if indent > 4 {
+        return None;
+    }
+    let t = line.trim();
+    let prefixes = [
+        "pub async fn ",
+        "pub fn ",
+        "async fn ",
+        "fn ",
+        "pub struct ",
+        "struct ",
+        "pub enum ",
+        "enum ",
+        "pub trait ",
+        "trait ",
+        "impl ",
+        "async def ",
+        "def ",
+        "class ",
+        "export async function ",
+        "export function ",
+        "export default function ",
+        "export class ",
+        "export interface ",
+        "function ",
+        "interface ",
+        "func ",
+    ];
+    for p in prefixes {
+        if let Some(rest) = t.strip_prefix(p) {
+            let ident: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '<' | '>'))
+                .collect();
+            if !ident.is_empty() {
+                return Some(format!("{}{}", p.trim(), format!(" {ident}")));
+            }
+        }
+    }
+    None
+}
+
+/// Splits HTML/XML documents at major structural section/heading tags while keeping exact byte offsets.
+fn split_html_sections(text: &str, max_bytes: usize) -> Vec<(usize, usize, Option<String>)> {
+    let mut sections: Vec<(usize, usize, Option<String>)> = Vec::new();
+    let mut cur_start = 0usize;
+    let mut cur_tag: Option<String> = None;
+    let mut pos = 0usize;
+
+    for line in text.split_inclusive('\n') {
+        let lc = line.trim_start().to_ascii_lowercase();
+        let is_break = lc.starts_with("<h1")
+            || lc.starts_with("<h2")
+            || lc.starts_with("<h3")
+            || lc.starts_with("<section")
+            || lc.starts_with("<article");
+        if is_break {
+            if pos > cur_start && !text[cur_start..pos].trim().is_empty() {
+                sections.push((cur_start, pos, cur_tag.clone()));
+            }
+            cur_start = pos;
+            let stripped: String = line
+                .split('>')
+                .nth(1)
+                .and_then(|s| s.split('<').next())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "HTML Section".to_string());
+            cur_tag = Some(stripped);
+        }
+        pos += line.len();
+    }
+    if cur_start < text.len() && !text[cur_start..].trim().is_empty() {
+        sections.push((cur_start, text.len(), cur_tag));
+    }
+
+    let mut out = Vec::new();
+    for (s, e, tag) in sections {
+        let (ts, te) = trim_byte_bounds(text, s, e);
+        if te <= ts {
+            continue;
+        }
+        if te - ts <= max_bytes {
+            out.push((ts, te, tag));
+        } else {
+            for (rel_s, rel_e, _) in split_lines_grouped(&text[ts..te], max_bytes) {
+                out.push((ts + rel_s, ts + rel_e, tag.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// Splits CSV/TSV files into row-group spans labeled with the header columns.
+fn split_csv_groups(text: &str, max_bytes: usize) -> Vec<(usize, usize, Option<String>)> {
+    let header_label = text
+        .lines()
+        .next()
+        .map(|h| {
+            let trimmed = h.trim();
+            if trimmed.len() > 64 {
+                format!("CSV: {}…", &trimmed[..60])
+            } else {
+                format!("CSV: {trimmed}")
+            }
+        })
+        .unwrap_or_else(|| "CSV".to_string());
+    split_lines_grouped(text, max_bytes)
+        .into_iter()
+        .map(|(s, e, _)| (s, e, Some(header_label.clone())))
+        .collect()
 }

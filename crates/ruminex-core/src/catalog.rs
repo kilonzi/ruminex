@@ -916,8 +916,11 @@ impl Catalog {
                     } else {
                         mem.miss_streak += 1;
                     }
-                    mem.vitality =
-                        compute_vitality(mem.hit_count, mem.miss_streak, mem.stale, mem.retired);
+                    mem.vitality = if mem.pinned && !mem.retired {
+                        1.0
+                    } else {
+                        compute_vitality(mem.hit_count, mem.miss_streak, mem.stale, mem.retired)
+                    };
                     let encoded = serde_json::to_vec(&mem)?;
                     t1.insert(mk.as_str(), encoded.as_slice())?;
                 }

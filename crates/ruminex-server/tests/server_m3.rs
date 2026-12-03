@@ -516,7 +516,74 @@ async fn server_multi_writer_and_full_api_with_nordic_ui() {
         .unwrap();
     assert!(demo_res["promoted"].as_u64().unwrap() >= 1);
 
-    // 8. Store stats confirm all writes committed intact
+    // 8. Verify Prometheus /metrics, dry-run Distill preview, episodes, PATCH memory lock, and compact
+    let metrics_txt = client
+        .get(format!("{base}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(metrics_txt.contains("ruminex_objects_total"));
+    assert!(metrics_txt.contains("ruminex_derived_active"));
+
+    let preview: Value = client
+        .post(format!("{base}/v1/distill/preview"))
+        .header("Authorization", &auth)
+        .json(&json!({ "bucket": "default" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(preview["bucket"], "default");
+
+    let ep_res: Value = client
+        .post(format!("{base}/v1/episodes"))
+        .header("Authorization", &auth)
+        .json(&json!({
+            "bucket": "default",
+            "session_id": "srv-ep-1",
+            "agent_id": "test-bot",
+            "turns": [{"role": "user", "content": "Remember our API rate limit is 500 req/min."}],
+            "auto_distill": true
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(ep_res["version"]["version_id"].as_str().is_some());
+
+    let patched: Value = client
+        .patch(format!("{base}/v1/memories/default/{mem_id}"))
+        .header("Authorization", &auth)
+        .json(&json!({ "pinned": true, "title": "Pinned Test Statement" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(patched["pinned"], true);
+    assert_eq!(patched["title"], "Pinned Test Statement");
+
+    let compact: Value = client
+        .post(format!("{base}/v1/compact"))
+        .header("Authorization", &auth)
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(compact["live_chunks"].as_u64().unwrap() >= 1);
+
+    // 9. Store stats confirm all writes committed intact
     let stats: Value = client
         .get(format!("{base}/v1/stats"))
         .header("Authorization", &auth)
