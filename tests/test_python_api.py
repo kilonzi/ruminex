@@ -239,7 +239,7 @@ def test_http_server_connect_and_concurrent_writers(tmp_path: Path) -> None:
         # Verify Nordic UI loads at /
         with urllib.request.urlopen(f"{base}/", timeout=2.0) as ui_resp:
             html = ui_resp.read().decode("utf-8")
-            assert "#F7F8F7" in html
+            assert "#F8FAFC" in html
             assert "Lineage &amp; Span Explorer" in html
 
         # Switch built-in embedder dim over HTTP (/v1/embedder) and verify recall still works

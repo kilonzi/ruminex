@@ -47,9 +47,9 @@ async fn server_multi_writer_and_full_api_with_nordic_ui() {
         .text()
         .await
         .unwrap();
-    assert!(ui_html.contains("#F7F8F7"));
-    assert!(ui_html.contains("#E2E6E3"));
-    assert!(ui_html.contains("#181C1A"));
+    assert!(ui_html.contains("#F8FAFC"));
+    assert!(ui_html.contains("#E2E8F0"));
+    assert!(ui_html.contains("#0F172A"));
     assert!(ui_html.contains("Replay Diff Inspector"));
 
     // 2. Bearer token auth enforcement on /v1/*

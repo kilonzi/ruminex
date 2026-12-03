@@ -65,12 +65,12 @@ impl FromStr for TierPolicy {
 
     fn from_str(s: &str) -> Result<Self> {
         match s {
-            "derived_only" => Ok(TierPolicy::DerivedOnly),
-            "ingested_only" => Ok(TierPolicy::IngestedOnly),
+            "derived_only" | "derived" => Ok(TierPolicy::DerivedOnly),
+            "ingested_only" | "core" => Ok(TierPolicy::IngestedOnly),
             "derived_then_ingested" => Ok(TierPolicy::DerivedThenIngested),
             "blended" => Ok(TierPolicy::Blended),
             other => Err(RuminexError::InvalidInput(format!(
-                "invalid tier_policy '{other}'; expected one of: derived_only, ingested_only, derived_then_ingested, blended"
+                "invalid tier_policy '{other}'; expected one of: blended, derived_only (derived), ingested_only (core), derived_then_ingested"
             ))),
         }
     }

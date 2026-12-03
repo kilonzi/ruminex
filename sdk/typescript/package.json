@@ -15,6 +15,13 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit"
   },
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "license": "Apache-2.0",
   "keywords": ["ai-agents", "memory", "rag", "mcp", "ruminex", "hybrid-search"],
   "engines": {

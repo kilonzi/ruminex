@@ -323,7 +323,7 @@ class MemoryStore:
         query: str,
         bucket: str = "default",
         filters: Mapping[str, str] | None = None,
-        tier_policy: TierPolicy = "derived_then_ingested",
+        tier_policy: TierPolicy = "blended",
         min_confidence: float = 0.75,
         top_k: int = 10,
         exact: bool = False,

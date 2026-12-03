@@ -30,13 +30,13 @@ struct Cli {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliTierPolicy {
-    #[value(name = "blended")]
+    #[value(name = "blended", alias = "b")]
     Blended,
     #[value(name = "derived_then_ingested")]
     DerivedThenIngested,
-    #[value(name = "derived_only")]
+    #[value(name = "derived_only", alias = "derived", alias = "d")]
     DerivedOnly,
-    #[value(name = "ingested_only")]
+    #[value(name = "ingested_only", alias = "core", alias = "c")]
     IngestedOnly,
 }
 
@@ -135,7 +135,7 @@ enum Commands {
         upstream: String,
         #[arg(long, default_value = "default")]
         bucket: String,
-        #[arg(long, default_value_t = 8)]
+        #[arg(long, default_value_t = 10)]
         top_k: usize,
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
         auto_ingest: bool,
@@ -250,7 +250,7 @@ enum Commands {
         #[arg(long, default_value = "default")]
         bucket: String,
         query: String,
-        #[arg(long, value_enum, default_value_t = CliTierPolicy::DerivedThenIngested)]
+        #[arg(long, value_enum, default_value_t = CliTierPolicy::Blended)]
         tier: CliTierPolicy,
         #[arg(long = "filter", value_name = "KEY=VALUE")]
         filters: Vec<String>,

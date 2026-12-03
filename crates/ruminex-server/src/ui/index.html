@@ -10,36 +10,38 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --canvas: #F7F8F7;
+      --canvas: #F8FAFC;
       --surface: #FFFFFF;
-      --surface-soft: #F2F4F3;
-      --border: #E2E6E3;
-      --border-soft: #EDF0EE;
-      --ink: #181C1A;
-      --ink-2: #525C57;
-      --ink-3: #838E88;
+      --surface-soft: #F1F5F9;
+      --border: #E2E8F0;
+      --border-soft: #EEF2F6;
+      --ink: #0F172A;
+      --ink-2: #475569;
+      --ink-3: #64748B;
 
-      --derived: #1F4F43;
-      --derived-soft: #EBF2EF;
-      --core: #344B63;
-      --core-soft: #ECF1F6;
-      --fading: #AD6F17;
-      --fading-soft: #FBF2E2;
-      --teal: #277682;
-      --teal-soft: #E9F4F5;
-      --danger: #9B3636;
-      --danger-soft: #FBECEC;
+      --derived: #059669;
+      --derived-soft: #ECFDF5;
+      --core: #2563EB;
+      --core-soft: #EFF6FF;
+      --blended: #7C3AED;
+      --blended-soft: #F5F3FF;
+      --fading: #D97706;
+      --fading-soft: #FFFBEB;
+      --teal: #0891B2;
+      --teal-soft: #ECFEFF;
+      --danger: #DC2626;
+      --danger-soft: #FEF2F2;
 
       --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
       --radius: 12px;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
-      --topbar-bg: rgba(255, 255, 255, 0.92);
-      --hl-derived-bg: #D7EBE4;
-      --hl-derived-fg: #12362C;
-      --hl-fading-bg: #F5E1BE;
-      --hl-fading-fg: #6B4408;
-      --dot-grid: #E4E8E5;
+      --topbar-bg: rgba(255, 255, 255, 0.94);
+      --hl-derived-bg: #D1FAE5;
+      --hl-derived-fg: #065F46;
+      --hl-fading-bg: #FEF3C7;
+      --hl-fading-fg: #92400E;
+      --dot-grid: #DDE5EE;
     }
 
     [data-theme="dark"] {
@@ -52,22 +54,24 @@
       --ink-2: #A6B4AE;
       --ink-3: #6F7F78;
 
-      --derived: #49B296;
-      --derived-soft: rgba(73, 178, 150, 0.14);
-      --core: #7BA5CC;
-      --core-soft: rgba(123, 165, 204, 0.14);
-      --fading: #E3A74A;
-      --fading-soft: rgba(227, 167, 74, 0.14);
-      --teal: #57B8C5;
-      --teal-soft: rgba(87, 184, 197, 0.15);
-      --danger: #E07070;
-      --danger-soft: rgba(224, 112, 112, 0.15);
+      --derived: #34D399;
+      --derived-soft: rgba(52, 211, 153, 0.14);
+      --core: #60A5FA;
+      --core-soft: rgba(96, 165, 250, 0.15);
+      --blended: #A78BFA;
+      --blended-soft: rgba(167, 139, 250, 0.15);
+      --fading: #FBBF24;
+      --fading-soft: rgba(251, 191, 36, 0.14);
+      --teal: #22D3EE;
+      --teal-soft: rgba(34, 211, 238, 0.15);
+      --danger: #F87171;
+      --danger-soft: rgba(248, 113, 113, 0.15);
 
-      --topbar-bg: rgba(21, 27, 25, 0.90);
-      --hl-derived-bg: rgba(73, 178, 150, 0.24);
-      --hl-derived-fg: #D5F5EC;
-      --hl-fading-bg: rgba(227, 167, 74, 0.24);
-      --hl-fading-fg: #FCE6BE;
+      --topbar-bg: rgba(21, 27, 25, 0.92);
+      --hl-derived-bg: rgba(52, 211, 153, 0.24);
+      --hl-derived-fg: #D1FAE5;
+      --hl-fading-bg: rgba(251, 191, 36, 0.24);
+      --hl-fading-fg: #FEF3C7;
       --dot-grid: #222C29;
     }
 
@@ -603,10 +607,39 @@
     .search-tier-seg { flex-shrink: 0; }
     .search-stage.is-home .search-tier-seg button { padding: 6px 16px; font-size: 12.5px; }
 
+    .tier-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 21px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      flex-shrink: 0;
+    }
+    .tier-b { background: var(--blended-soft); color: var(--blended); }
+    .tier-d { background: var(--derived-soft); color: var(--derived); }
+    .tier-c { background: var(--core-soft); color: var(--core); }
+    .stat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface-soft);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
     .recent-wrap {
       margin-top: 28px;
     }
-    .search-stage:not(.is-home) .recent-wrap { display: none; }
+    .search-stage:not(.is-home) .recent-wrap { display: none !important; }
     .recent-head {
       display: flex;
       align-items: center;
@@ -619,6 +652,7 @@
       background: var(--surface);
       border-radius: 12px;
       overflow: hidden;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     }
     .recent-row {
       display: flex;
@@ -635,16 +669,16 @@
     .recent-q {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       min-width: 0;
       font-size: 13.5px;
       color: var(--ink);
     }
-    .recent-q span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .recent-q span.q-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .recent-meta {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       flex-shrink: 0;
       font-family: var(--mono);
       font-size: 11px;
@@ -663,14 +697,97 @@
     .recent-row:hover .recent-del { opacity: 1; }
     .recent-del:hover { background: var(--border-soft); color: var(--ink); }
 
-    .search-meta-line {
+    .search-res-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .search-stage:not(.is-home) .search-res-bar { display: flex; }
+    .search-stats-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
       font-family: var(--mono);
       font-size: 11.5px;
-      color: var(--ink-3);
-      margin-bottom: 14px;
-      display: none;
+      color: var(--ink-2);
     }
-    .search-stage:not(.is-home) .search-meta-line { display: block; }
+    .json-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .json-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      background: var(--surface-soft);
+    }
+    .json-box {
+      margin: 0;
+      padding: 16px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--ink);
+      overflow-x: auto;
+      max-height: 620px;
+      white-space: pre;
+    }
+
+    /* Core List (default) vs Cards view */
+    .core-list-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .core-list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .core-list-row:last-child { border-bottom: none; }
+    .core-list-row:hover { background: var(--surface-soft); }
+    .core-list-row.active { background: var(--core-soft); }
+    .core-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 960px) { .core-cards-grid { grid-template-columns: 1fr; } }
+
+    /* Derived List view (no cards!) */
+    .derived-list-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .derived-list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    .derived-list-row:last-child { border-bottom: none; }
+    .derived-list-row:hover { background: var(--surface-soft); }
+    .derived-list-row.active { background: var(--derived-soft); }
 
     .ctx-strip {
       display: none;
@@ -1136,9 +1253,9 @@
             <button class="search-clear-btn" id="search-clear-btn" title="Clear" aria-label="Clear search">×</button>
           </div>
           <div class="seg search-tier-seg" id="search-policy-group" role="group" aria-label="Search tier">
-            <button class="active" data-policy="blended">Blended</button>
-            <button data-policy="derived_only">Derived</button>
-            <button data-policy="ingested_only">Core</button>
+            <button class="active" data-policy="blended"><span class="tier-tag tier-b" style="margin-right:5px;">B</span>Blended</button>
+            <button data-policy="derived_only"><span class="tier-tag tier-d" style="margin-right:5px;">D</span>Derived</button>
+            <button data-policy="ingested_only"><span class="tier-tag tier-c" style="margin-right:5px;">C</span>Core</button>
           </div>
         </div>
 
@@ -1150,7 +1267,13 @@
           <div class="recent-list" id="search-recent-list"></div>
         </div>
 
-        <div class="search-meta-line" id="search-meta-line"></div>
+        <div class="search-res-bar" id="search-res-bar">
+          <div class="search-stats-row" id="search-meta-line"></div>
+          <div class="seg" id="search-view-mode" role="group" aria-label="Results view">
+            <button class="active" data-v="cards">Cards</button>
+            <button data-v="json">JSON</button>
+          </div>
+        </div>
 
         <div class="ctx-strip" id="ctx-strip">
           <div style="display:flex; align-items:center; gap:10px;">
@@ -1187,17 +1310,21 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 3: DERIVED ==================== -->
+    <!-- ==================== TAB 3: DERIVED (GRAPH | LIST, DEFAULT GRAPH, NO CARDS) ==================== -->
     <section id="tab-derived" class="view">
-      <div class="graph-stage">
-        <div class="graph-head">
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <div class="seg" id="derived-filter-group">
-              <button class="active" data-f="all">All</button>
-              <button data-f="active">Active</button>
-              <button data-f="fading">Fading</button>
-              <button data-f="shed">Shed</button>
-            </div>
+      <div class="graph-head" style="margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div class="seg" id="derived-view-mode" role="group" aria-label="Derived view">
+            <button class="active" data-v="graph">Graph</button>
+            <button data-v="list">List</button>
+          </div>
+          <div class="seg" id="derived-filter-group">
+            <button class="active" data-f="all">All</button>
+            <button data-f="active">Active</button>
+            <button data-f="fading">Fading</button>
+            <button data-f="shed">Shed</button>
+          </div>
+          <div id="derived-graph-tools" style="display:inline-flex; align-items:center; gap:8px;">
             <button class="pill" id="graph-focus-toggle" title="Focus 1-hop neighborhood of selected statement">Focus</button>
             <div class="seg" aria-label="Graph zoom">
               <button id="graph-zoom-out" title="Zoom out">−</button>
@@ -1205,40 +1332,50 @@
               <button id="graph-zoom-in" title="Zoom in">+</button>
             </div>
           </div>
-          <button class="pill primary" id="derived-distill-btn">Distill</button>
         </div>
+        <button class="pill primary" id="derived-distill-btn">Distill</button>
+      </div>
 
-        <div class="graph-wrap">
-          <svg id="memory-graph-svg" class="graph-svg" viewBox="0 0 960 365"></svg>
+      <div id="derived-graph-pane">
+        <div class="graph-stage">
+          <div class="graph-wrap">
+            <svg id="memory-graph-svg" class="graph-svg" viewBox="0 0 960 365"></svg>
+          </div>
+          <div class="graph-legend">
+            <span><span style="color:var(--derived);">●</span> Active</span>
+            <span><span style="color:var(--fading);">◐</span> Fading</span>
+            <span><span style="color:var(--core);">■</span> Core</span>
+            <span><span style="color:var(--fading);">╌╌</span> Supersedes</span>
+          </div>
         </div>
-
-        <div class="graph-legend">
-          <span><span style="color:var(--derived);">●</span> Active</span>
-          <span><span style="color:var(--fading);">◐</span> Fading</span>
-          <span><span style="color:var(--core);">■</span> Core</span>
-          <span><span style="color:var(--fading);">╌╌</span> Supersedes</span>
+        <div class="card" id="derived-detail-graph">
+          <div class="kicker">Selected Statement</div>
+          <div class="empty">Click a node in the graph to inspect.</div>
         </div>
       </div>
 
-      <div class="master-detail">
-        <div class="card">
-          <div class="kicker">Statements</div>
-          <div id="derived-list" style="max-height:560px; overflow-y:auto;"></div>
-        </div>
-        <div class="card sticky-panel" id="derived-detail">
-          <div class="kicker">Statement</div>
-          <div class="empty">Select a statement.</div>
+      <div id="derived-list-pane" style="display:none;">
+        <div class="master-detail">
+          <div class="derived-list-box" id="derived-list" style="max-height:620px; overflow-y:auto;"></div>
+          <div class="card sticky-panel" id="derived-detail">
+            <div class="kicker">Statement</div>
+            <div class="empty">Select a statement.</div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== TAB 4: CORE ==================== -->
+    <!-- ==================== TAB 4: CORE (LIST DEFAULT | CARDS) ==================== -->
     <section id="tab-core" class="view">
       <div class="core-bar">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div class="seg" id="core-layout-mode" role="group" aria-label="Core layout">
+            <button class="active" data-l="list">List</button>
+            <button data-l="cards">Cards</button>
+          </div>
           <div class="seg" id="core-view-mode">
-            <button class="active" data-v="docs">Documents</button>
-            <button data-v="chunks">Chunks</button>
+            <button class="active" data-v="chunks">Chunks</button>
+            <button data-v="docs">Documents</button>
           </div>
           <div class="seg" id="core-filter-group">
             <button class="active" data-f="all">All</button>
@@ -1248,7 +1385,7 @@
           <span class="mono muted" id="cas-pack-meta" style="font-size:11px;"></span>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <input id="core-search-input" type="text" placeholder="Filter documents…" style="width:220px;" />
+          <input id="core-search-input" type="text" placeholder="Filter chunks…" style="width:220px;" />
           <button class="pill primary" id="open-ingest-btn">+ Ingest</button>
         </div>
       </div>
@@ -1256,8 +1393,8 @@
       <div class="master-detail">
         <div class="chunk-stream" id="core-chunk-list"></div>
         <div class="card sticky-panel" id="core-chunk-detail">
-          <div class="kicker">Document</div>
-          <div class="empty">Select an item.</div>
+          <div class="kicker">Chunk</div>
+          <div class="empty">Select a chunk.</div>
         </div>
       </div>
     </section>
@@ -1544,10 +1681,12 @@
       selectedHitIdx: -1,
       searchInspMode: 'raw',
       searchPolicy: 'blended',
+      searchViewMode: 'cards',
       searchActive: false,
       searchHistory: (() => {
         try { return JSON.parse(localStorage.getItem('ruminex_search_history') || '[]'); } catch { return []; }
       })(),
+      derivedViewMode: 'graph',
       derivedGraphMode: 'all',
       derivedFilter: 'all',
       coreFilter: 'all',
@@ -1556,14 +1695,15 @@
       lastSearchResp: null,
       pinnedContext: [],
       embMode: 'local',
-      theme: localStorage.getItem('ruminex_theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+      theme: localStorage.getItem('ruminex_theme_v2') || 'light',
       liveEvents: [],
       graphZoom: 1,
       graphPan: { x: 0, y: 0 },
       nodeDragOffsets: {},
       codeLang: 'mcp',
       eventSource: null,
-      coreViewMode: 'docs',
+      coreViewMode: 'chunks',
+      coreLayoutMode: 'list',
     };
 
     function showToast(msg, undoLabel = null, onUndo = null) {
@@ -1593,7 +1733,7 @@
     function applyTheme(theme) {
       state.theme = theme;
       document.documentElement.setAttribute('data-theme', theme);
-      localStorage.setItem('ruminex_theme', theme);
+      localStorage.setItem('ruminex_theme_v2', theme);
       const ic = $('theme-icon');
       if (ic) {
         ic.innerHTML = theme === 'dark'
@@ -1610,22 +1750,22 @@
     function svgTheme() {
       const dark = state.theme === 'dark';
       return {
-        derived: dark ? '#49B296' : '#1F4F43',
-        derivedFill: dark ? 'rgba(73,178,150,0.14)' : '#EBF2EF',
-        derivedTrack: dark ? '#243430' : '#DCE5E1',
-        core: dark ? '#7BA5CC' : '#344B63',
-        coreGrad0: dark ? '#1C252E' : '#F6F8FA',
-        coreGrad1: dark ? '#263544' : '#DCE4EC',
-        coreSoft: dark ? '#1D2936' : '#ECF1F6',
-        fading: dark ? '#E3A74A' : '#AD6F17',
-        fadingSoft: dark ? '#2B2316' : '#FBF2E2',
-        teal: dark ? '#57B8C5' : '#277682',
+        derived: dark ? '#34D399' : '#059669',
+        derivedFill: dark ? 'rgba(52,211,153,0.14)' : '#ECFDF5',
+        derivedTrack: dark ? '#243430' : '#D1FAE5',
+        core: dark ? '#60A5FA' : '#2563EB',
+        coreGrad0: dark ? '#1C252E' : '#F8FAFC',
+        coreGrad1: dark ? '#263544' : '#DBEAFE',
+        coreSoft: dark ? '#1D2936' : '#EFF6FF',
+        fading: dark ? '#FBBF24' : '#D97706',
+        fadingSoft: dark ? '#2B2316' : '#FFFBEB',
+        teal: dark ? '#22D3EE' : '#0891B2',
         surface: dark ? '#151B19' : '#FFFFFF',
-        border: dark ? '#26312E' : '#E2E6E3',
-        ink: dark ? '#E8EFEC' : '#181C1A',
-        ink2: dark ? '#A6B4AE' : '#525C57',
-        ink3: dark ? '#6F7F78' : '#838E88',
-        track: dark ? '#1F2826' : '#F2F4F3',
+        border: dark ? '#26312E' : '#E2E8F0',
+        ink: dark ? '#E8EFEC' : '#0F172A',
+        ink2: dark ? '#A6B4AE' : '#475569',
+        ink3: dark ? '#6F7F78' : '#64748B',
+        track: dark ? '#1F2826' : '#F1F5F9',
       };
     }
 
@@ -2085,32 +2225,50 @@
 
     /* ==================== TAB 2: GOOGLE-STYLE SEARCH ==================== */
     const policyLabel = (p) => p === 'derived_only' ? 'Derived' : p === 'ingested_only' ? 'Core' : 'Blended';
+    const policyCode = (p) => p === 'derived_only' ? 'D' : p === 'ingested_only' ? 'C' : 'B';
+    const policyTagHtml = (p) => {
+      const code = policyCode(p);
+      const cls = code === 'D' ? 'tier-d' : code === 'C' ? 'tier-c' : 'tier-b';
+      const title = code === 'D' ? 'Derived' : code === 'C' ? 'Core' : 'Blended';
+      return `<span class="tier-tag ${cls}" title="${title}">${code}</span>`;
+    };
 
     function saveSearchHistory() {
       try { localStorage.setItem('ruminex_search_history', JSON.stringify(state.searchHistory.slice(0, 15))); } catch {}
     }
 
-    function recordSearchHistory(query, policy, hitCount = null) {
+    function recordSearchHistory(query, policy, stats = {}) {
       const q = String(query || '').trim();
       if (!q) return;
       state.searchHistory = [
-        { q, policy: policy || 'blended', hits: hitCount, ts: Date.now() },
+        {
+          q,
+          policy: policy || 'blended',
+          hits: stats.hits ?? null,
+          dHits: stats.dHits ?? null,
+          cHits: stats.cHits ?? null,
+          latencyMs: stats.latencyMs ?? null,
+          ts: Date.now(),
+        },
         ...state.searchHistory.filter((item) => item.q.toLowerCase() !== q.toLowerCase()),
       ].slice(0, 15);
       saveSearchHistory();
-      renderRecentSearches();
+      if (!state.searchActive) renderRecentSearches();
     }
 
     function setSearchHome(isHome) {
       state.searchActive = !isHome;
       $('search-stage').classList.toggle('is-home', isHome);
+      const recentWrap = $('search-recent-wrap');
       if (isHome) {
         state.selectedHitIdx = -1;
         state.lastSearchResp = null;
         $('search-results-grid').classList.remove('has-doc');
         $('search-hits').innerHTML = '';
-        $('search-meta-line').textContent = '';
+        $('search-meta-line').innerHTML = '';
         renderRecentSearches();
+      } else if (recentWrap) {
+        recentWrap.style.display = 'none';
       }
     }
 
@@ -2118,24 +2276,33 @@
       const wrap = $('search-recent-wrap');
       const list = $('search-recent-list');
       if (!wrap || !list) return;
-      if (!state.searchHistory.length) {
+      if (state.searchActive || !state.searchHistory.length) {
         wrap.style.display = 'none';
         return;
       }
       wrap.style.display = 'block';
-      list.innerHTML = state.searchHistory.map((item, idx) => `
-        <div class="recent-row" data-ridx="${idx}">
-          <div class="recent-q">
-            <svg class="icon icon-sm" style="color:var(--ink-3); flex-shrink:0;" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-            <span>${esc(item.q)}</span>
+      list.innerHTML = state.searchHistory.map((item, idx) => {
+        const docsStr = item.hits !== null && item.hits !== undefined ? `${item.hits} doc${item.hits === 1 ? '' : 's'}` : '';
+        const hasSplit = item.dHits !== null && item.dHits !== undefined && item.cHits !== null && item.cHits !== undefined;
+        const splitHtml = hasSplit
+          ? `<span class="stat-chip"><span style="color:var(--derived);font-weight:700;">D</span> ${item.dHits} · <span style="color:var(--core);font-weight:700;">C</span> ${item.cHits}</span>`
+          : '';
+        const latStr = typeof item.latencyMs === 'number' ? `${item.latencyMs.toFixed(1)}ms` : '';
+        return `
+          <div class="recent-row" data-ridx="${idx}">
+            <div class="recent-q">
+              ${policyTagHtml(item.policy)}
+              <span class="q-text">${esc(item.q)}</span>
+            </div>
+            <div class="recent-meta">
+              ${docsStr ? `<span class="stat-chip">${docsStr}</span>` : ''}
+              ${splitHtml}
+              ${latStr ? `<span class="stat-chip">${latStr}</span>` : ''}
+              <button class="recent-del" data-del="${idx}" title="Remove">×</button>
+            </div>
           </div>
-          <div class="recent-meta">
-            <span>${policyLabel(item.policy)}</span>
-            ${item.hits !== null && item.hits !== undefined ? `<span>· ${item.hits}</span>` : ''}
-            <button class="recent-del" data-del="${idx}" title="Remove">×</button>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
 
       list.querySelectorAll('.recent-row').forEach((row) => {
         row.addEventListener('click', (e) => {
@@ -2170,6 +2337,17 @@
 
     $('search-policy-group').querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => setSearchPolicy(b.dataset.policy, true));
+    });
+
+    $('search-view-mode').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.searchViewMode = b.dataset.v;
+        $('search-view-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        if (state.searchViewMode === 'json') {
+          $('search-results-grid').classList.remove('has-doc');
+        }
+        if (state.lastSearchResp) renderSearchHits(state.lastSearchResp);
+      });
     });
 
     $('search-input').addEventListener('input', () => {
@@ -2239,7 +2417,7 @@
       $('search-clear-btn').classList.add('visible');
       $('search-results-grid').classList.remove('has-doc');
       state.selectedHitIdx = -1;
-      $('search-meta-line').textContent = 'Searching…';
+      $('search-meta-line').innerHTML = '<span class="muted">Searching…</span>';
       $('search-hits').innerHTML = '';
 
       try {
@@ -2250,28 +2428,57 @@
         state.lastSearchResp = resp;
         state.selectedHitIdx = -1;
         state.searchInspMode = 'raw';
-        recordSearchHistory(q, policy, resp.hits.length);
 
         const dCnt = resp.hits.filter((h) => h.tier === 'derived').length;
         const cCnt = resp.hits.filter((h) => h.tier === 'ingested').length;
-        const parts = [`${resp.hits.length} result${resp.hits.length === 1 ? '' : 's'}`];
-        if (policy === 'blended' && resp.hits.length) {
-          parts.push(`${dCnt} Derived, ${cCnt} Core`);
-        } else {
-          parts.push(policyLabel(policy));
-        }
-        parts.push(`${resp.latency_ms.toFixed(1)}ms`);
-        $('search-meta-line').textContent = parts.join(' · ');
+        const uniqDocs = new Set(resp.hits.map((h) => (h.source_refs && h.source_refs[0] ? h.source_refs[0].key : h.id))).size;
+        recordSearchHistory(q, policy, {
+          hits: resp.hits.length,
+          dHits: dCnt,
+          cHits: cCnt,
+          latencyMs: resp.latency_ms,
+        });
+
+        $('search-meta-line').innerHTML = `
+          ${policyTagHtml(policy)}
+          <span class="stat-chip">${resp.hits.length} hit${resp.hits.length === 1 ? '' : 's'} · ${uniqDocs} doc${uniqDocs === 1 ? '' : 's'}</span>
+          <span class="stat-chip"><span style="color:var(--derived);font-weight:700;">D</span> ${dCnt} · <span style="color:var(--core);font-weight:700;">C</span> ${cCnt}</span>
+          <span class="stat-chip">${resp.latency_ms.toFixed(1)}ms</span>
+        `;
 
         renderSearchHits(resp);
         refreshAll();
       } catch (err) {
-        $('search-meta-line').textContent = '';
+        $('search-meta-line').innerHTML = '';
         $('search-hits').innerHTML = `<div class="card mono" style="color:var(--danger);">${esc(err.message)}</div>`;
       }
     }
 
     function renderSearchHits(resp) {
+      if (state.searchViewMode === 'json') {
+        $('search-results-grid').classList.remove('has-doc');
+        const pretty = JSON.stringify(resp, null, 2);
+        $('search-hits').innerHTML = `
+          <div class="json-panel">
+            <div class="json-panel-head">
+              <span class="mono muted-2" style="font-size:11.5px;">RecallResponse · ${resp.hits.length} items</span>
+              <button class="pill" id="search-copy-json-btn" style="padding:3px 10px; font-size:11.5px;">Copy JSON</button>
+            </div>
+            <pre class="json-box">${esc(pretty)}</pre>
+          </div>
+        `;
+        const copyBtn = $('search-copy-json-btn');
+        if (copyBtn) {
+          copyBtn.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(pretty);
+              showToast('Copied search response JSON');
+            } catch {}
+          });
+        }
+        return;
+      }
+
       if (!resp.hits.length) {
         $('search-hits').innerHTML = '<div class="card empty">No matching memories found.</div>';
         return;
@@ -2284,13 +2491,13 @@
           <div class="hit-card ${isD ? '' : 'is-core'} ${idx === state.selectedHitIdx ? 'selected' : ''}" data-idx="${idx}">
             <div class="hit-head">
               <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                <span class="tier-tag ${isD ? 'tier-d' : 'tier-c'}" title="${isD ? 'Derived' : 'Core'}">${isD ? 'D' : 'C'}</span>
                 <span class="hit-title">${esc(title)}</span>
-                <span class="badge ${isD ? 'derived' : 'core'}">${isD ? 'Derived' : 'Core'}</span>
               </div>
               <span class="mono muted" style="font-size:11.5px;">${Math.round(h.score * 100)}%</span>
             </div>
             <div class="hit-summary">${highlightQueryTerms(h.text, resp.query)}</div>
-            ${sr ? `<div class="hit-source"><span>${esc(sr.key)}</span><span>Click to view document →</span></div>` : ''}
+            ${sr ? `<div class="hit-source"><span>${esc(sr.key)}</span><span>View document →</span></div>` : ''}
           </div>
         `;
       }).join('');
@@ -2391,7 +2598,21 @@
       try { await navigator.clipboard.writeText(xml); showToast('Copied Context as Tool XML'); } catch {}
     });
 
-    /* ==================== TAB 3: DERIVED (LIVING GRAPH + FALLING LEAVES) ==================== */
+    /* ==================== TAB 3: DERIVED (GRAPH DEFAULT | LIST, NO CARDS) ==================== */
+    function setDerivedViewMode(v) {
+      state.derivedViewMode = v;
+      $('derived-view-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.v === v));
+      $('derived-graph-pane').style.display = v === 'graph' ? 'block' : 'none';
+      $('derived-list-pane').style.display = v === 'list' ? 'block' : 'none';
+      $('derived-graph-tools').style.display = v === 'graph' ? 'inline-flex' : 'none';
+      if (v === 'graph') renderMemoryGraph();
+      else renderDerivedList();
+      if (state.selectedMemoryId) loadDerivedDetail(state.selectedMemoryId);
+    }
+    $('derived-view-mode').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => setDerivedViewMode(b.dataset.v));
+    });
+
     $('graph-focus-toggle').addEventListener('click', () => {
       state.derivedGraphMode = state.derivedGraphMode === 'ego' ? 'all' : 'ego';
       $('graph-focus-toggle').classList.toggle('soft-derived', state.derivedGraphMode === 'ego');
@@ -2403,6 +2624,7 @@
         state.derivedFilter = b.dataset.f;
         $('derived-filter-group').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
         renderDerivedList();
+        renderMemoryGraph();
       });
     });
 
@@ -2420,22 +2642,25 @@
         const st = memStatus(m);
         const vit = Math.round((typeof m.vitality === 'number' ? m.vitality : 1) * 100);
         const reinf = m.reinforcement_count > 1 ? ` · ×${m.reinforcement_count}` : '';
+        const dotColor = st === 'active' ? 'var(--derived)' : st === 'fading' ? 'var(--fading)' : 'var(--ink-3)';
         return `
-          <div class="list-row ${m.memory_id === state.selectedMemoryId ? 'active' : ''}" data-mid="${esc(m.memory_id)}">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-              <span style="font-weight:600; font-size:12.5px;">${esc(nodeTitle(m))}</span>
-              <span class="badge ${st === 'active' ? 'derived' : st === 'fading' ? 'fading' : 'shed'}">${st}</span>
+          <div class="derived-list-row ${m.memory_id === state.selectedMemoryId ? 'active' : ''}" data-mid="${esc(m.memory_id)}">
+            <div style="min-width:0; flex:1;">
+              <div style="display:flex; align-items:center; gap:7px; margin-bottom:2px;">
+                <span style="width:7px; height:7px; border-radius:50%; background:${dotColor}; flex-shrink:0;"></span>
+                <span style="font-weight:600; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(nodeTitle(m))}</span>
+              </div>
+              <div class="muted-2" style="font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(m.text)}</div>
             </div>
-            <div class="muted-2" style="font-size:12px; margin-bottom:6px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${esc(m.text)}</div>
-            <div style="display:flex; align-items:center; justify-content:space-between; font-family:var(--mono); font-size:11px; color:var(--ink-3);">
-              <span>${esc(m.kind || 'fact')} · ${m.hit_count}h${reinf}</span>
-              <span class="bar-track" style="width:48px;"><span class="bar-fill ${st === 'fading' ? 'fading' : ''}" style="width:${vit}%"></span></span>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0;">
+              <span class="mono muted" style="font-size:10.5px;">${m.hit_count}h${reinf}</span>
+              <span class="bar-track" style="width:40px;"><span class="bar-fill ${st === 'fading' ? 'fading' : ''}" style="width:${vit}%"></span></span>
             </div>
           </div>
         `;
       }).join('');
 
-      $('derived-list').querySelectorAll('.list-row').forEach((el) => {
+      $('derived-list').querySelectorAll('.derived-list-row').forEach((el) => {
         el.addEventListener('click', () => {
           state.selectedMemoryId = el.dataset.mid;
           renderDerivedList();
@@ -2659,8 +2884,14 @@
       });
     }
 
+    function derivedDetailHost() {
+      return state.derivedViewMode === 'graph' ? $('derived-detail-graph') : $('derived-detail');
+    }
+
     async function loadDerivedDetail(memoryId) {
-      $('derived-detail').innerHTML = '<div class="empty mono">Loading…</div>';
+      const host = derivedDetailHost();
+      if (!host) return;
+      host.innerHTML = '<div class="empty mono">Loading…</div>';
       try {
         const data = await api(`/v1/lineage/${encodeURIComponent(memoryId)}?bucket=${encodeURIComponent(state.bucket)}`);
         const m = data.memory;
@@ -2712,7 +2943,7 @@
           }
         }
 
-        $('derived-detail').innerHTML = `
+        host.innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
             <div>
               <div style="font-size:15.5px; font-weight:700; letter-spacing:-0.02em; margin-bottom:5px;">${m ? esc(nodeTitle(m)) : esc(memoryId)}</div>
@@ -2775,7 +3006,7 @@
           ` : ''}
         `;
 
-        const pinBtn = $('pin-mem-btn');
+        const pinBtn = host.querySelector('#pin-mem-btn');
         if (pinBtn && m) pinBtn.addEventListener('click', async () => {
           await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}`, {
             method: 'PATCH',
@@ -2785,22 +3016,22 @@
           await refreshAll();
           loadDerivedDetail(memoryId);
         });
-        const editBtn = $('edit-mem-btn');
+        const editBtn = host.querySelector('#edit-mem-btn');
         if (editBtn) editBtn.addEventListener('click', () => {
-          const f = $('edit-mem-form');
+          const f = host.querySelector('#edit-mem-form');
           f.style.display = f.style.display === 'none' ? 'block' : 'none';
         });
-        if ($('em-cancel')) $('em-cancel').addEventListener('click', () => { $('edit-mem-form').style.display = 'none'; });
-        if ($('em-save')) $('em-save').addEventListener('click', async () => {
+        if (host.querySelector('#em-cancel')) host.querySelector('#em-cancel').addEventListener('click', () => { host.querySelector('#edit-mem-form').style.display = 'none'; });
+        if (host.querySelector('#em-save')) host.querySelector('#em-save').addEventListener('click', async () => {
           await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}`, {
             method: 'PATCH',
-            body: JSON.stringify({ title: $('em-title').value, kind: $('em-kind').value, text: $('em-text').value }),
+            body: JSON.stringify({ title: host.querySelector('#em-title').value, kind: host.querySelector('#em-kind').value, text: host.querySelector('#em-text').value }),
           });
           showToast('Saved statement changes');
           await refreshAll();
           loadDerivedDetail(memoryId);
         });
-        const shedBtn = $('shed-mem-btn');
+        const shedBtn = host.querySelector('#shed-mem-btn');
         if (shedBtn) shedBtn.addEventListener('click', async () => {
           await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}/retire`, { method: 'POST', body: '{}' });
           showToast(`Shed "${m ? nodeTitle(m) : memoryId}"`, 'Undo', async () => {
@@ -2811,14 +3042,14 @@
           await refreshAll();
           loadDerivedDetail(memoryId);
         });
-        const restoreBtn = $('restore-mem-btn');
+        const restoreBtn = host.querySelector('#restore-mem-btn');
         if (restoreBtn) restoreBtn.addEventListener('click', async () => {
           await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(memoryId)}/restore`, { method: 'POST', body: '{}' });
           showToast(`Restored "${m ? nodeTitle(m) : memoryId}"`);
           await refreshAll();
           loadDerivedDetail(memoryId);
         });
-        $('derived-detail').querySelectorAll('.link-jump').forEach((b) => {
+        host.querySelectorAll('.link-jump').forEach((b) => {
           b.addEventListener('click', () => {
             state.selectedMemoryId = b.dataset.mid;
             renderDerivedList();
@@ -2827,7 +3058,7 @@
           });
         });
       } catch (err) {
-        $('derived-detail').innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+        host.innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
       }
     }
 
@@ -2915,50 +3146,89 @@
           if (!byDoc.has(c.key)) byDoc.set(c.key, []);
           byDoc.get(c.key).push(c);
         }
-        $('core-chunk-list').innerHTML = [...byDoc.entries()].map(([key, list]) => {
-          const hits = list.reduce((a, x) => a + (x.hit_count || 0), 0);
-          const dist = list.filter((x) => x.is_distilled).length;
-          const first = list[0];
-          const obj = state.objects.find((o) => o.key === key);
-          return `
-            <div class="chunk-card ${dist ? 'is-distilled' : hits >= 2 ? 'is-hot' : ''} ${list.some((x) => x.span_id === state.selectedChunkId) ? 'active' : ''}" data-sid="${esc(first.span_id)}">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                <span class="mono" style="font-weight:600; font-size:12px;">${esc(key)}</span>
-                <div style="display:flex; gap:4px;">
-                  <span class="badge core">${list.length} chunks</span>
-                  ${obj && obj.version_count > 1 ? `<span class="badge fading">v${obj.version_count}</span>` : ''}
-                  ${dist ? `<span class="badge derived">${dist} distilled</span>` : ''}
+        const entries = [...byDoc.entries()];
+        if (state.coreLayoutMode === 'list') {
+          $('core-chunk-list').innerHTML = `<div class="core-list-box">${entries.map(([key, list]) => {
+            const hits = list.reduce((a, x) => a + (x.hit_count || 0), 0);
+            const dist = list.filter((x) => x.is_distilled).length;
+            const first = list[0];
+            const obj = state.objects.find((o) => o.key === key);
+            const active = list.some((x) => x.span_id === state.selectedChunkId);
+            return `
+              <div class="core-list-row ${active ? 'active' : ''}" data-sid="${esc(first.span_id)}">
+                <div style="min-width:0; flex:1;">
+                  <div class="mono" style="font-weight:600; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(key)}</div>
+                  <div class="muted-2" style="font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(first.preview)}</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                  <span class="badge core">${list.length}c</span>
+                  ${dist ? `<span class="badge derived">${dist}D</span>` : ''}
+                  <span class="mono muted" style="font-size:11px;">${hits}h · ${obj ? fmtBytes(obj.byte_len) : fmtBytes(first.byte_len)}</span>
                 </div>
               </div>
-              <div class="chunk-preview">${esc(first.preview)}</div>
-              <div class="mono muted" style="font-size:11px;">${hits} total hits · ${obj ? fmtBytes(obj.byte_len) : fmtBytes(first.byte_len)}</div>
-            </div>
-          `;
-        }).join('');
+            `;
+          }).join('')}</div>`;
+        } else {
+          $('core-chunk-list').innerHTML = `<div class="core-cards-grid">${entries.map(([key, list]) => {
+            const hits = list.reduce((a, x) => a + (x.hit_count || 0), 0);
+            const dist = list.filter((x) => x.is_distilled).length;
+            const first = list[0];
+            const obj = state.objects.find((o) => o.key === key);
+            return `
+              <div class="chunk-card ${dist ? 'is-distilled' : hits >= 2 ? 'is-hot' : ''} ${list.some((x) => x.span_id === state.selectedChunkId) ? 'active' : ''}" data-sid="${esc(first.span_id)}">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <span class="mono" style="font-weight:600; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(key)}</span>
+                  <div style="display:flex; gap:4px; flex-shrink:0;">
+                    <span class="badge core">${list.length}c</span>
+                    ${dist ? `<span class="badge derived">${dist}D</span>` : ''}
+                  </div>
+                </div>
+                <div class="chunk-preview">${esc(first.preview)}</div>
+                <div class="mono muted" style="font-size:11px;">${hits} hits · ${obj ? fmtBytes(obj.byte_len) : fmtBytes(first.byte_len)}</div>
+              </div>
+            `;
+          }).join('')}</div>`;
+        }
       } else {
-        $('core-chunk-list').innerHTML = filtered.slice(0, 80).map((c) => {
-          const cls = c.is_distilled ? 'is-distilled' : c.hit_count >= 2 ? 'is-hot' : '';
-          const domain = (c.metadata && c.metadata.domain) || '';
-          return `
-            <div class="chunk-card ${cls} ${c.span_id === state.selectedChunkId ? 'active' : ''}" data-sid="${esc(c.span_id)}">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-                <span class="mono" style="font-weight:600; font-size:11.5px;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></span>
-                <div style="display:flex; gap:4px; align-items:center;">
-                  ${c.is_distilled ? '<span class="badge derived">distilled</span>' : ''}
-                  ${c.hit_count > 0 ? `<span class="badge ${c.hit_count >= 2 ? 'fading' : 'core'}">${c.hit_count}h</span>` : ''}
-                </div>
+        const slice = filtered.slice(0, 80);
+        if (state.coreLayoutMode === 'list') {
+          $('core-chunk-list').innerHTML = `<div class="core-list-box">${slice.map((c) => `
+            <div class="core-list-row ${c.span_id === state.selectedChunkId ? 'active' : ''}" data-sid="${esc(c.span_id)}">
+              <div style="min-width:0; flex:1;">
+                <div class="mono" style="font-weight:600; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></div>
+                <div class="muted-2" style="font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(c.preview)}</div>
               </div>
-              <div class="chunk-preview">${esc(c.preview)}</div>
-              <div class="mono muted" style="display:flex; justify-content:space-between; font-size:11px;">
-                <span>#${esc(c.content_hash.slice(0, 8))} · ${fmtBytes(c.byte_len)}</span>
-                <span>${domain ? esc(domain) : `[${c.byte_start}..${c.byte_end}]`}</span>
+              <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                ${c.is_distilled ? '<span class="tier-tag tier-d" title="Distilled">D</span>' : ''}
+                ${c.hit_count > 0 ? `<span class="badge ${c.hit_count >= 2 ? 'fading' : 'core'}">${c.hit_count}h</span>` : ''}
+                <span class="mono muted" style="font-size:10.5px;">${fmtBytes(c.byte_len)}</span>
               </div>
             </div>
-          `;
-        }).join('');
+          `).join('')}</div>`;
+        } else {
+          $('core-chunk-list').innerHTML = `<div class="core-cards-grid">${slice.map((c) => {
+            const cls = c.is_distilled ? 'is-distilled' : c.hit_count >= 2 ? 'is-hot' : '';
+            return `
+              <div class="chunk-card ${cls} ${c.span_id === state.selectedChunkId ? 'active' : ''}" data-sid="${esc(c.span_id)}">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <span class="mono" style="font-weight:600; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></span>
+                  <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
+                    ${c.is_distilled ? '<span class="tier-tag tier-d" title="Distilled">D</span>' : ''}
+                    ${c.hit_count > 0 ? `<span class="badge ${c.hit_count >= 2 ? 'fading' : 'core'}">${c.hit_count}h</span>` : ''}
+                  </div>
+                </div>
+                <div class="chunk-preview">${esc(c.preview)}</div>
+                <div class="mono muted" style="display:flex; justify-content:space-between; font-size:11px;">
+                  <span>#${esc(c.content_hash.slice(0, 8))}</span>
+                  <span>${fmtBytes(c.byte_len)}</span>
+                </div>
+              </div>
+            `;
+          }).join('')}</div>`;
+        }
       }
 
-      $('core-chunk-list').querySelectorAll('.chunk-card').forEach((el) => {
+      $('core-chunk-list').querySelectorAll('[data-sid]').forEach((el) => {
         el.addEventListener('click', () => {
           state.selectedChunkId = el.dataset.sid;
           renderChunkList();
@@ -3438,16 +3708,29 @@
     }
 
     function importRecentRecallIntoHistory(ev) {
-      if (!ev || ev.kind !== 'recall' || !ev.summary) return;
-      const m = ev.summary.match(/"([^"]+)"/);
-      if (!m || !m[1]) return;
-      const q = m[1].trim();
+      if (!ev || ev.kind !== 'recall') return;
+      const d = ev.detail || {};
+      let q = d.query ? String(d.query).trim() : '';
+      if (!q && ev.summary) {
+        const m = ev.summary.match(/"([^"]+)"/);
+        if (m && m[1]) q = m[1].trim();
+      }
       if (!q || state.searchHistory.some((h) => h.q.toLowerCase() === q.toLowerCase())) return;
-      const hitM = ev.summary.match(/→\s*(\d+)\s*hit/);
-      state.searchHistory.push({ q, policy: 'blended', hits: hitM ? +hitM[1] : null, ts: ev.ts_ms || Date.now() });
+      const dHits = typeof d.derived_hits === 'number' ? d.derived_hits : null;
+      const cHits = typeof d.core_hits === 'number' ? d.core_hits : null;
+      const hits = (dHits !== null && cHits !== null) ? (dHits + cHits) : null;
+      state.searchHistory.push({
+        q,
+        policy: d.policy || 'blended',
+        hits,
+        dHits,
+        cHits,
+        latencyMs: typeof d.latency_ms === 'number' ? d.latency_ms : null,
+        ts: ev.ts_ms || Date.now(),
+      });
       state.searchHistory = state.searchHistory.slice(0, 15);
       saveSearchHistory();
-      renderRecentSearches();
+      if (!state.searchActive) renderRecentSearches();
     }
 
     function handleIncomingEvent(ev) {
@@ -3699,6 +3982,14 @@ console.log(hits);`,
         renderContextBar();
         updateInspectorPinBtn();
       }
+    });
+
+    $('core-layout-mode').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.coreLayoutMode = b.dataset.l;
+        $('core-layout-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        renderChunkList();
+      });
     });
 
     $('core-view-mode').querySelectorAll('button').forEach((b) => {
