@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Rust test suite
+        run: cargo test -p ruminex-core -p ruminex-server -p ruminex-cli
+      - name: Build release CLI binary
+        run: cargo build --release -p ruminex-cli
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dev dependencies & build wheel
+        run: |
+          python -m pip install --upgrade pip maturin pytest
+          maturin develop
+      - name: Run Python SDK & integration tests
+        run: pytest -v

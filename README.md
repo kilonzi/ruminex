@@ -1,87 +1,186 @@
+<div align="center">
+
 # Ruminex
 
 **Local-first, Rust-backed agentic memory & hybrid retrieval engine.**
 
-Ruminex gives AI agents a fast, inspectable, self-improving memory layer backed by content-addressed storage — with zero external database dependencies and a built-in Nordic workbench UI.
+*Fast AI-distilled Atomic Statements (`Derived`) grounded by exact byte offsets in immutable BLAKE3 storage (`Core`) — with a single binary, native MCP server, memory proxy, Python & TypeScript SDKs, and an embedded Nordic workbench UI.*
+
+[![CI](https://github.com/kilonzi/ruminex/actions/workflows/ci.yml/badge.svg)](https://github.com/kilonzi/ruminex/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-1F4F43.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-1.85+-orange.svg)](Cargo.toml)
+[![Python](https://img.shields.io/badge/python-3.10+-344B63.svg)](pyproject.toml)
+[![MCP](https://img.shields.io/badge/MCP-stdio%20ready-277682.svg)](#2-plug-into-claude-code--cursor--windsurf-mcp)
+
+<br />
+
+<img src="docs/assets/derived-dark.png" alt="Ruminex Derived Knowledge Graph in Fjord Night Dark Mode" width="100%" />
+
+</div>
 
 ---
 
-## How It Works
+## Why Ruminex?
 
-```
-Raw Documents ──▶ [ Ingest ] ──▶ Core (BLAKE3 CAS packs + byte-offset chunks + BM25 + mmap vectors)
-                                        │
-                         Agents search Blended (Derived + Core)
-                                        ▼
-                                 [ Distill ]
-         Demanded hot Core chunks + nearest-neighbor chunks ──▶ AI (Ollama / OpenAI / Claude / Gemini)
-                                        │
-                                        ▼
-                                 [ Derived ]
-         First-class Atomic Statements · Dedup/Reinforce · DERIVED_FROM · SUPERSEDES · RELATES_TO
-                             (Stale & unpopular leaves fade and shed)
-```
+Most agent memory stacks bolt together 3–4 heavy services (Postgres + Qdrant + Neo4j + worker queues) and still serve **stale**, **ungrounded**, or **duplicate** chunks.
 
-### Core Capabilities
-- **Derived vs. Core Architecture:** Immutable BLAKE3-verified CAS pack segments (`Core`) paired with distilled, self-improving **Atomic Statements** (`Derived`).
-- **Blended Hybrid Search (`k = 10` default):** Ranks Derived statements and undistilled Core chunks together by accuracy, automatically deduplicating Core chunks already represented by a matching Derived statement.
-- **Exact Byte Grounding:** Every Derived statement holds immutable `SourceRef` byte offsets (`byte_start..byte_end`) back into raw Core documents — zero hallucinated citations.
-- **Demand + Nearest-Neighbor Distill:** Only hot, demanded Core chunks (plus their vector nearest neighbors) are distilled via AI (`Ollama`, `OpenAI`, `Anthropic`, `Gemini`, or any OpenAI-compatible server), with automatic `SUPERSEDES` invalidation, reinforcement deduplication, and Falling Leaves retirement.
-- **Schema-on-Read (Late Binding):** Project structured JSON/tables from raw Core documents without re-ingesting.
-- **Single Binary + Python SDK + HTTP Server:** Powered by Rust (`redb`, `tantivy`, `memmap2`, `blake3`, `axum`), exposed via CLI, HTTP/JSON, and PyO3 Python bindings.
+Ruminex compiles into **one local-first Rust binary** (`redb` + `tantivy` + `mmap` HNSW + `blake3` CAS packs + `axum`):
+
+- **Derived vs. Core Architecture:** Raw documents live immutably in **Core** (BLAKE3 content-addressed pack segments + exact UTF-8 byte-offset chunks). Demanded hot chunks + their vector nearest neighbors are distilled by AI into clean, deduplicated **Derived Atomic Statements**.
+- **Blended Hybrid Search (`k = 10` default):** Ranks Derived statements and undistilled Core chunks together using Reciprocal Rank Fusion (RRF), automatically excluding Core chunks already represented by a matching Derived statement.
+- **Exact Byte Grounding:** Every Derived statement stores immutable `SourceRef` byte offsets (`byte_start..byte_end`) back into raw Core documents — zero hallucinated citations.
+- **Self-Updating Memory (`SUPERSEDES` & Falling Leaves):** Policy updates (`30 days` → `60 days`) automatically mark older statements stale with inline word diffs and lineage timelines, while unused leaves gently fade and shed (unless locked immortal).
+- **Zero-Friction Agent Drop-In:** Ships with **`ruminex mcp`** (Claude Code / Cursor / Windsurf), **`ruminex proxy`** (drop-in OpenAI/Ollama memory proxy), **Python adapters** (LangGraph, OpenAI Agents, CrewAI, LlamaIndex), and a **TypeScript SDK** (`@ruminex/client`).
 
 ---
 
-## Quick Start
+## Architecture
 
-### 1. Build & Start the Server + Workbench UI
+```
+Raw Docs / Code / HTML / CSV / Episodes
+          │
+          ▼  [ Ingest ]  (Zero LLM cost · BLAKE3 CAS packs + BM25 + mmap HNSW vectors)
+        CORE  ◄──────────────────────────────────────────────┐
+          │                                                  │
+          │  Agents search Blended (Derived + Core, k=10)    │ Exact SourceRef
+          ▼                                                  │ byte grounding
+      [ Distill ]  Demanded hot chunks + NN neighbors        │
+          │        ──▶ Ollama / OpenAI / Claude / Gemini     │
+          ▼                                                  │
+       DERIVED  ──▶ Atomic Statements · Dedup/Reinforce ─────┘
+                    DERIVED_FROM · SUPERSEDES · RELATES_TO
+                    (Stale & unpopular leaves fade and shed)
+```
+
+<div align="center">
+  <img src="docs/assets/blended-search.png" alt="Ruminex Blended Search Workbench" width="100%" />
+</div>
+
+---
+
+## 60-Second Quick Start
+
+### 1. Build & Launch Server + Nordic Workbench UI
 ```bash
 cargo build --release -p ruminex-cli
 ./target/release/ruminex serve --path ./ruminex_store --bind 127.0.0.1:7420 --workers 4 --ui true
 ```
-Open **`http://127.0.0.1:7420`** to explore **Overview · Search · Core · Distill · Derived**.
+Open **`http://127.0.0.1:7420`** (or click **Load Sample Memory** on an empty store to explore immediately).
 
-### 2. Configure AI Statement Extraction (`.env`)
-Copy `.env.example` to `.env` and pick any provider:
+**Docker:**
 ```bash
-cp .env.example .env
+docker build -t ruminex .
+docker run -p 7420:7420 -v $(pwd)/data:/data ruminex
 ```
-Supported providers:
-- `ollama` (default local: `llama3.2:latest` at `http://127.0.0.1:11434/v1`)
-- `openai` (`gpt-4o-mini` / `OPENAI_API_KEY`)
-- `anthropic` (`claude-3-5-haiku-latest` / `ANTHROPIC_API_KEY`)
-- `gemini` (`gemini-2.5-flash` / `GEMINI_API_KEY`)
-- `openai_compatible` (vLLM, OpenRouter, Groq, LM Studio)
-- `local` (deterministic offline extraction, zero network calls)
 
-### 3. Python API
+### 2. Plug into Claude Code / Cursor / Windsurf (MCP)
+Add to your MCP config (`claude_desktop_config.json` / `.cursor/mcp.json`):
+```json
+{
+  "mcpServers": {
+    "ruminex": {
+      "command": "ruminex",
+      "args": ["mcp", "--path", "./ruminex_store", "--bucket", "default"]
+    }
+  }
+}
+```
+Exposes 6 native tools: `ruminex_recall`, `ruminex_ingest`, `ruminex_distill`, `ruminex_expand_context`, `ruminex_neighbors`, and `ruminex_stats`.
+
+### 3. Drop-In Local Memory Proxy (Any OpenAI / Ollama Client)
+```bash
+ruminex proxy \
+  --path ./ruminex_store \
+  --bind 127.0.0.1:7421 \
+  --upstream http://127.0.0.1:11434/v1
+```
+Point any OpenAI SDK at `http://127.0.0.1:7421/v1` — Ruminex automatically injects top grounded memories into prompts and records turns into `episodes/`.
+
+### 4. Python SDK & Agent Framework Adapters
 ```python
 from ruminex import MemoryStore
+from ruminex.integrations import RuminexMemory
 
 store = MemoryStore.open("./ruminex_store")
-store.put_object(
-    bucket="default",
-    key="policies/billing.md",
-    data=b"# Billing\n\nEnterprise credits have a 60-day refund window.",
-    metadata={"domain": "billing"},
-)
+mem = RuminexMemory(store, agent_id="sre-bot")
 
-res = store.recall(query="refund window", tier_policy="blended", top_k=10, hydrate_evidence=True)
-for hit in res.hits:
-    print(hit.tier, round(hit.score * 100), hit.title, hit.text)
+# Ingest & Blended Search (k=10 default)
+mem.remember("policies/sla.md", "# SLA\n\nP1 incidents require 5-minute acknowledgement.")
+context = mem.recall_context("P1 acknowledgement SLA", k=10)
+
+# Drop-in LangGraph node, LangChain/LlamaIndex retriever, or OpenAI tool schemas
+langgraph_node = mem.as_langgraph_node()
+retriever = mem.as_retriever(top_k=10)
+openai_tools = mem.as_openai_tools()
+```
+
+### 5. TypeScript / Node.js SDK ([sdk/typescript](sdk/typescript))
+```ts
+import { RuminexClient } from "@ruminex/client";
+
+const client = new RuminexClient({ baseUrl: "http://127.0.0.1:7420" });
+const res = await client.recall({ query: "refund window", tier_policy: "blended", top_k: 10 });
+console.log(res.hits, res.deduped_core_count);
 ```
 
 ---
 
+## Multi-Provider AI Distillation (`.env`)
+
+Copy [`.env.example`](.env.example) to `.env` and choose any provider — Ruminex handles strict JSON extraction, retries with exponential backoff, input/call cost guardrails, and graceful offline fallback:
+
+| Provider | `RUMINEX_EXTRACTOR_PROVIDER` | Default Model | API Key Env |
+| :--- | :--- | :--- | :--- |
+| **Ollama (Local)** | `ollama` | `llama3.2:latest` | *(none)* |
+| **OpenAI** | `openai` | `gpt-4o-mini` | `OPENAI_API_KEY` |
+| **Anthropic (Claude)** | `anthropic` | `claude-3-5-haiku-latest` | `ANTHROPIC_API_KEY` |
+| **Google Gemini** | `gemini` | `gemini-2.5-flash` | `GEMINI_API_KEY` |
+| **vLLM / Groq / OpenRouter** | `openai_compatible` | *(custom)* | `RUMINEX_EXTRACTOR_API_KEY` |
+| **Offline Deterministic** | `local` | `local-knowledge-v1` | *(none)* |
+
+---
+
+## Reproducible Benchmarks
+
+Run locally with `.venv/bin/python benchmarks/run_benchmarks.py` (measured on Apple Silicon, 250 multi-section documents / 1,000 Core chunks):
+
+| Metric | Measured Result |
+| :--- | :--- |
+| Corpus size | 250 docs / **1,000 Core chunks** |
+| Core CAS disk footprint | **112 KB** (`blake3` deduplicated packs) |
+| Derived-only recall (`k=10`) | **5.61 ms** p50 · **6.19 ms** p95 |
+| Blended Derived + Core recall (`k=10`) | **18.41 ms** p50 · **20.51 ms** p95 |
+| Core candidates pruned before exact rerank | **87.4%** |
+| Policy update (`30d → 60d`) `SUPERSEDES` freshness | **100% PASS** |
+| BLAKE3 CAS integrity verification | **0 errors (PASS)** |
+
+---
+
+## Operations & Portability
+
+- **Live SSE Events:** `GET /v1/events` streams recalls, ingests, Distill progress, and leaf sheds in real time (`RUMINEX_WEBHOOK_URL` forwards events to webhooks).
+- **Prometheus Metrics:** `GET /metrics` exposes `ruminex_objects_total`, `ruminex_derived_active`, `ruminex_recalls_total`, `ruminex_candidates_pruned_total`, and pack byte gauges.
+- **Scoped Multi-Tenant Keys:** Configure `RUMINEX_API_KEYS="tok_ro:read:default,tok_rw:write:*"` alongside master `--token`.
+- **Portable `.rmx` Snapshots & Compaction:**
+  ```bash
+  ruminex snapshot --path ./ruminex_store --output backup.rmx
+  ruminex restore  --path ./restored_store --input backup.rmx
+  ruminex compact  --path ./ruminex_store
+  ```
+
+---
+
 ## Development & Tests
+
 ```bash
-# Rust tests (core, server, CLI)
+# Rust tests (core, server, CLI, MCP, HNSW, snapshots)
 cargo test -p ruminex-core -p ruminex-server -p ruminex-cli
 
-# Python bindings & tests
+# Python bindings & agent integration tests
 maturin develop
 pytest -v
 ```
 
 ## License
-Apache-2.0
+
+Apache-2.0 — see [LICENSE](LICENSE).
