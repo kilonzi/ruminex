@@ -33,6 +33,40 @@
       --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
       --radius: 12px;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --topbar-bg: rgba(255, 255, 255, 0.92);
+      --hl-derived-bg: #D7EBE4;
+      --hl-derived-fg: #12362C;
+      --hl-fading-bg: #F5E1BE;
+      --hl-fading-fg: #6B4408;
+      --dot-grid: #E4E8E5;
+    }
+
+    [data-theme="dark"] {
+      --canvas: #0E1211;
+      --surface: #151B19;
+      --surface-soft: #1C2422;
+      --border: #26312E;
+      --border-soft: #1E2725;
+      --ink: #E8EFEC;
+      --ink-2: #A6B4AE;
+      --ink-3: #6F7F78;
+
+      --derived: #49B296;
+      --derived-soft: rgba(73, 178, 150, 0.14);
+      --core: #7BA5CC;
+      --core-soft: rgba(123, 165, 204, 0.14);
+      --fading: #E3A74A;
+      --fading-soft: rgba(227, 167, 74, 0.14);
+      --teal: #57B8C5;
+      --danger: #E07070;
+      --danger-soft: rgba(224, 112, 112, 0.15);
+
+      --topbar-bg: rgba(21, 27, 25, 0.90);
+      --hl-derived-bg: rgba(73, 178, 150, 0.24);
+      --hl-derived-fg: #D5F5EC;
+      --hl-fading-bg: rgba(227, 167, 74, 0.24);
+      --hl-fading-fg: #FCE6BE;
+      --dot-grid: #222C29;
     }
 
     * { box-sizing: border-box; }
@@ -45,6 +79,7 @@
       font-size: 13.5px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      transition: background 0.2s var(--ease), color 0.2s var(--ease);
     }
 
     button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
@@ -70,7 +105,7 @@
       top: 0;
       z-index: 40;
       height: 56px;
-      background: rgba(255, 255, 255, 0.92);
+      background: var(--topbar-bg);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
       display: flex;
@@ -287,15 +322,134 @@
       max-height: 400px;
       overflow-y: auto;
     }
-    .hl-derived { background: #D7EBE4; color: #12362C; border-radius: 3px; padding: 1px 2px; }
-    .hl-fading { background: #F5E1BE; color: #6B4408; border-radius: 3px; padding: 1px 2px; }
+    .hl-derived { background: var(--hl-derived-bg); color: var(--hl-derived-fg); border-radius: 3px; padding: 1px 2px; }
+    .hl-fading { background: var(--hl-fading-bg); color: var(--hl-fading-fg); border-radius: 3px; padding: 1px 2px; }
+
+    .ring-anim { transition: r 0.48s var(--ease), cx 0.48s var(--ease), cy 0.48s var(--ease); }
+    @keyframes ringPulse {
+      0% { stroke-opacity: 0.65; transform: scale(1); }
+      100% { stroke-opacity: 0; transform: scale(1.06); }
+    }
+    .live-pulse { transform-origin: 220px 200px; animation: ringPulse 1.1s var(--ease) forwards; }
+
+    .ring-popover {
+      position: absolute;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, -115%);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 11px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+      font-size: 12px;
+      z-index: 25;
+      min-width: 170px;
+      transition: opacity 0.14s var(--ease);
+    }
+    .ring-popover.visible { opacity: 1; }
+
+    .eff-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 14px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-2);
+    }
+    .eff-strip strong { color: var(--derived); font-weight: 600; }
+
+    .demo-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 20px;
+      background: var(--derived-soft);
+      border: 1px solid var(--derived);
+      border-radius: var(--radius);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .demo-banner.visible { display: flex; }
+
+    .live-feed-card { margin-top: 16px; }
+    .feed-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--border-soft);
+      font-size: 12px;
+    }
+    .feed-row:last-child { border-bottom: none; }
+    .feed-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+    .diff-box {
+      padding: 10px 12px;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12.5px;
+      line-height: 1.65;
+      margin-bottom: 12px;
+    }
+    .diff-del { background: var(--danger-soft); color: var(--danger); text-decoration: line-through; padding: 1px 3px; border-radius: 3px; }
+    .diff-add { background: var(--derived-soft); color: var(--derived); text-decoration: none; font-weight: 600; padding: 1px 3px; border-radius: 3px; }
+
+    .distill-console {
+      display: none;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .distill-console.visible { display: block; }
+    .distill-log-line { padding: 2px 0; color: var(--ink-2); }
+
+    .cmdk-list { max-height: 340px; overflow-y: auto; margin-top: 10px; }
+    .cmdk-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.1s ease;
+    }
+    .cmdk-item:hover, .cmdk-item.active { background: var(--surface-soft); }
+
+    .code-pre {
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.6;
+      overflow-x: auto;
+      white-space: pre;
+      margin: 0;
+    }
 
     .empty { padding: 30px 16px; text-align: center; color: var(--ink-3); font-size: 12.5px; }
 
     /* ==================== TAB 1: OVERVIEW ==================== */
     .ov-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; flex-wrap: wrap; }
     .ov-hero { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
-    .circles-card { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 410px; padding: 24px; }
+    .circles-card { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 410px; padding: 24px; }
     .circles-svg { width: 100%; max-width: 440px; height: auto; overflow: visible; }
     .ring-anim { transition: r 0.55s var(--ease), stroke-width 0.35s var(--ease); }
     .dot-node { cursor: pointer; transition: opacity 0.2s ease; }
@@ -662,6 +816,15 @@
 
     <div class="top-tools">
       <select id="bucket-select" class="bucket-select" aria-label="Bucket"></select>
+      <button class="pill" id="open-cmdk-btn" title="Command Palette (⌘K)">
+        <span class="mono">⌘K</span>
+      </button>
+      <button class="pill icon-only" id="open-code-btn" title="Use in Code (curl / Python / TS / MCP)">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+      </button>
+      <button class="pill icon-only" id="theme-toggle-btn" title="Toggle Dark Mode">
+        <svg class="icon icon-sm" id="theme-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
       <button class="pill" id="open-embedder-btn" title="Embedder">
         <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/></svg>
         <span class="mono" id="embedder-pill">local</span>
@@ -681,6 +844,14 @@
   <main class="main">
     <!-- ==================== TAB 1: OVERVIEW ==================== -->
     <section id="tab-overview" class="view active">
+      <div class="demo-banner" id="ov-demo-banner">
+        <div>
+          <div style="font-weight:700; font-size:14px; color:var(--derived);">Empty memory store</div>
+          <div class="muted-2" style="font-size:12.5px;">Load sample runbooks, incidents, and billing policies to see concentric Derived + Core memory live.</div>
+        </div>
+        <button class="pill primary" id="ov-load-demo-btn">Load Sample Memory</button>
+      </div>
+
       <div class="ov-bar">
         <div class="seg" role="group" aria-label="Metric">
           <button id="mode-hits-btn" class="active">Hits</button>
@@ -698,9 +869,15 @@
         </div>
       </div>
 
+      <div class="eff-strip" id="ov-efficiency">
+        <span id="ov-eff-summary">Derived + Core ready</span>
+        <span class="mono muted" id="ov-sse-badge">● SSE live</span>
+      </div>
+
       <div class="ov-hero">
         <div class="card circles-card">
           <svg id="concentric-svg" class="circles-svg" viewBox="0 0 440 400" role="img" aria-label="Derived and Core memory"></svg>
+          <div id="ring-popover" class="ring-popover"></div>
           <div class="ov-caption" id="ov-caption">Derived · Core</div>
         </div>
 
@@ -757,9 +934,18 @@
           <div class="mono muted" id="latency-sub" style="margin-top:4px;">—</div>
         </div>
         <div class="card">
-          <div class="kicker">Domains</div>
+          <div class="kicker">Domains &amp; Growth</div>
           <div id="domain-wrap"></div>
+          <svg id="ov-sparkline" viewBox="0 0 320 30" width="100%" height="30" style="margin-top:8px;"></svg>
         </div>
+      </div>
+
+      <div class="card live-feed-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div class="kicker" style="margin:0;">Live Activity</div>
+          <span class="mono muted" id="live-feed-status">Connected</span>
+        </div>
+        <div id="live-feed-list"><div class="mono muted" style="padding:8px 0;">Waiting for agent recalls, ingests, or Distill events…</div></div>
       </div>
     </section>
 
@@ -788,6 +974,9 @@
           <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
             <input type="checkbox" id="search-exact" /> exact
           </label>
+          <button class="pill icon-only" id="search-code-btn" title="Copy as curl / Python / TypeScript / MCP">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          </button>
           <button class="pill primary" id="search-run-btn" style="padding:9px 18px;">Recall</button>
         </div>
 
@@ -845,6 +1034,11 @@
               <button data-f="active">Active</button>
               <button data-f="fading">Fading</button>
               <button data-f="shed">Shed</button>
+            </div>
+            <div class="seg" aria-label="Graph zoom">
+              <button id="graph-zoom-out" title="Zoom out">−</button>
+              <button id="graph-zoom-reset" class="mono" title="Reset zoom & pan">100%</button>
+              <button id="graph-zoom-in" title="Zoom in">+</button>
             </div>
           </div>
           <button class="pill primary" id="derived-distill-btn">Distill</button>
@@ -929,6 +1123,13 @@
 
       <!-- Sub-tab 1: Run History -->
       <div id="distill-pane-history" class="distill-pane active">
+        <div id="distill-live-console" class="distill-console">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <span style="color:var(--derived); font-weight:600;">● Live Distill Stream</span>
+            <button class="pill" id="distill-console-clear" style="padding:2px 8px; font-size:11px;">Hide</button>
+          </div>
+          <div id="distill-console-lines"></div>
+        </div>
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
             <div class="kicker" style="margin:0;">Run History</div>
@@ -1113,6 +1314,38 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: Command Palette (⌘K) ==================== -->
+  <div class="modal-bg" id="modal-cmdk">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Command Palette</h3>
+        <button class="pill" data-close="modal-cmdk">Esc</button>
+      </div>
+      <input id="cmdk-input" type="text" placeholder="Jump to tab, run Distill, toggle Dark Mode, or find a statement…" style="width:100%;" />
+      <div id="cmdk-list" class="cmdk-list"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Use in Code (</>) ==================== -->
+  <div class="modal-bg" id="modal-code">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3>Use Ruminex in Code</h3>
+        <button class="pill" data-close="modal-code">Close</button>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+        <div class="seg" id="code-lang-tabs">
+          <button class="active" data-lang="mcp">MCP (Claude / Cursor)</button>
+          <button data-lang="python">Python SDK</button>
+          <button data-lang="curl">curl (HTTP)</button>
+          <button data-lang="ts">TypeScript</button>
+        </div>
+        <button class="pill primary" id="code-copy-btn">Copy Snippet</button>
+      </div>
+      <pre class="code-pre" id="code-snippet-box"></pre>
+    </div>
+  </div>
+
   <script>
     const state = {
       bucket: 'default',
@@ -1145,7 +1378,75 @@
       lastSearchResp: null,
       pinnedContext: [],
       embMode: 'local',
+      theme: localStorage.getItem('ruminex_theme') || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+      liveEvents: [],
+      graphZoom: 1,
+      graphPan: { x: 0, y: 0 },
+      nodeDragOffsets: {},
+      codeLang: 'mcp',
+      eventSource: null,
     };
+
+    function applyTheme(theme) {
+      state.theme = theme;
+      document.documentElement.setAttribute('data-theme', theme);
+      localStorage.setItem('ruminex_theme', theme);
+      const ic = $('theme-icon');
+      if (ic) {
+        ic.innerHTML = theme === 'dark'
+          ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>'
+          : '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      }
+      if (state.stats) {
+        renderOverview();
+        renderMemoryGraph();
+        renderCasPackBar();
+      }
+    }
+
+    function svgTheme() {
+      const dark = state.theme === 'dark';
+      return {
+        derived: dark ? '#49B296' : '#1F4F43',
+        derivedFill: dark ? 'rgba(73,178,150,0.14)' : '#EBF2EF',
+        derivedTrack: dark ? '#243430' : '#DCE5E1',
+        core: dark ? '#7BA5CC' : '#344B63',
+        coreGrad0: dark ? '#1C252E' : '#F6F8FA',
+        coreGrad1: dark ? '#263544' : '#DCE4EC',
+        coreSoft: dark ? '#1D2936' : '#ECF1F6',
+        fading: dark ? '#E3A74A' : '#AD6F17',
+        fadingSoft: dark ? '#2B2316' : '#FBF2E2',
+        teal: dark ? '#57B8C5' : '#277682',
+        surface: dark ? '#151B19' : '#FFFFFF',
+        border: dark ? '#26312E' : '#E2E6E3',
+        ink: dark ? '#E8EFEC' : '#181C1A',
+        ink2: dark ? '#A6B4AE' : '#525C57',
+        ink3: dark ? '#6F7F78' : '#838E88',
+        track: dark ? '#1F2826' : '#F2F4F3',
+      };
+    }
+
+    function renderWordDiff(oldStr, newStr) {
+      const a = String(oldStr || '').split(/\s+/).filter(Boolean);
+      const b = String(newStr || '').split(/\s+/).filter(Boolean);
+      const m = a.length, n = b.length;
+      const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+      for (let i = m - 1; i >= 0; i--) {
+        for (let j = n - 1; j >= 0; j--) {
+          dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+      let i = 0, j = 0;
+      const out = [];
+      while (i < m && j < n) {
+        if (a[i] === b[j]) { out.push(esc(a[i])); i++; j++; }
+        else if (dp[i + 1][j] >= dp[i][j + 1]) { out.push(`<del class="diff-del">${esc(a[i])}</del>`); i++; }
+        else { out.push(`<ins class="diff-add">${esc(b[j])}</ins>`); j++; }
+      }
+      while (i < m) { out.push(`<del class="diff-del">${esc(a[i++])}</del>`); }
+      while (j < n) { out.push(`<ins class="diff-add">${esc(b[j++])}</ins>`); }
+      return out.join(' ');
+    }
 
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -1239,14 +1540,22 @@
     }
 
     document.addEventListener('keydown', (e) => {
-      if ((e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
         e.preventDefault();
         switchTab('search');
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCmdK();
       }
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal-bg.open').forEach((m) => m.classList.remove('open'));
       }
     });
+    $('theme-toggle-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
+    $('open-cmdk-btn').addEventListener('click', openCmdK);
+    $('open-code-btn').addEventListener('click', openCodeModal);
+    $('search-code-btn').addEventListener('click', openCodeModal);
 
     /* ==================== DATA REFRESH ==================== */
     async function refreshAll() {
@@ -1375,13 +1684,50 @@
       $('ov-core-lat').textContent = st.tier2_avg_latency_ms > 0 ? `${st.tier2_avg_latency_ms.toFixed(1)} ms` : '—';
       $('ov-store-meta').textContent = `${st.unique_chunk_count} blake3 chunks · ${st.pack_segment_count} pack`;
 
+      // Demo banner when store is empty
+      $('ov-demo-banner').classList.toggle('visible', state.chunks.length === 0 && state.memories.length === 0);
+
+      // Efficiency hero strip
+      const compRatio = dBytes > 0 && cBytes > 0 ? `${(cBytes / dBytes).toFixed(1)}× smaller` : '0 B derived';
+      const speedRatio = st.tier1_avg_latency_ms > 0 && st.tier2_avg_latency_ms > 0
+        ? `${(st.tier2_avg_latency_ms / st.tier1_avg_latency_ms).toFixed(1)}× faster`
+        : 'sub-2ms recall';
+      const pTot = (st.total_pruned_candidates || 0) + (st.total_scanned_candidates || 0);
+      const pPct = pTot > 0 ? `${Math.round(((st.total_pruned_candidates || 0) / pTot) * 100)}% pruned` : 'pruning ready';
+      const extLbl = state.extractor ? state.extractor.name : 'local';
+      $('ov-eff-summary').innerHTML = `Derived is <strong>${compRatio}</strong> · <strong>${speedRatio}</strong> · <strong>${pPct}</strong> · extractor <span class="mono">${esc(extLbl)}</span>`;
+
       renderConcentricSvg(dVal, cVal, dPct, cPct, isHits);
       renderPruningSvg(st);
       renderLatencySvg(st);
       renderDomains();
+      renderGrowthSparkline();
+      renderLiveFeed();
+    }
+
+    function renderGrowthSparkline() {
+      const svg = $('ov-sparkline');
+      if (!svg) return;
+      const tc = svgTheme();
+      const runs = [...(state.distillRuns || [])].reverse();
+      if (runs.length < 2) {
+        svg.innerHTML = `<text x="4" y="18" font-family="JetBrains Mono" font-size="10" fill="${tc.ink3}">Distill growth curve appears after 2+ passes</text>`;
+        return;
+      }
+      let cum = 0;
+      const pts = [0];
+      for (const r of runs) { cum += (r.promoted_count || 0); pts.push(cum); }
+      const mx = Math.max(...pts, 1);
+      const stepX = 220 / Math.max(pts.length - 1, 1);
+      const coords = pts.map((v, i) => `${(4 + i * stepX).toFixed(1)},${(24 - (v / mx) * 18).toFixed(1)}`).join(' ');
+      svg.innerHTML = `
+        <polyline fill="none" stroke="${tc.derived}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="${coords}"/>
+        <text x="232" y="19" font-family="JetBrains Mono" font-size="10" fill="${tc.derived}">+${cum} statements</text>
+      `;
     }
 
     function renderConcentricSvg(dVal, cVal, dPct, cPct, isHits) {
+      const tc = svgTheme();
       const cx = 220, cy = 200;
       const outerR = Math.round(132 + (dPct / 100) * 44);
       const minCore = 52;
@@ -1394,12 +1740,13 @@
       let svg = `
         <defs>
           <radialGradient id="coreGrad" cx="45%" cy="38%" r="65%">
-            <stop offset="0%" stop-color="#F6F8FA"/>
-            <stop offset="100%" stop-color="#DCE4EC"/>
+            <stop offset="0%" stop-color="${tc.coreGrad0}"/>
+            <stop offset="100%" stop-color="${tc.coreGrad1}"/>
           </radialGradient>
         </defs>
-        <circle class="ring-anim" cx="${cx}" cy="${cy}" r="${outerR}" fill="#EBF2EF" fill-opacity="0.58" stroke="#1F4F43" stroke-width="1.6"/>
-        <circle class="ring-anim" cx="${cx}" cy="${cy}" r="${innerR}" fill="url(#coreGrad)" stroke="#344B63" stroke-width="1.6"/>
+        <circle class="ring-anim" cx="${cx}" cy="${cy}" r="${outerR}" fill="${tc.derivedFill}" fill-opacity="0.72" stroke="${tc.derived}" stroke-width="1.6"/>
+        <circle class="ring-anim" cx="${cx}" cy="${cy}" r="${innerR}" fill="url(#coreGrad)" stroke="${tc.core}" stroke-width="1.6"/>
+        <circle id="concentric-pulse-ring" cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="${tc.derived}" stroke-width="1.5" stroke-opacity="0"/>
       `;
 
       const activeMems = mems.filter((m) => !m.retired);
@@ -1422,21 +1769,22 @@
       if (state.graph && dotPos.length > 1) {
         const byId = new Map(dotPos.map((d) => [d.m.memory_id, d]));
         for (const e of state.graph.edges) {
-          if (e.kind !== 'RELATES_TO' && e.kind !== 'REFINED_BY') continue;
+          if (e.kind !== 'RELATES_TO' && e.kind !== 'REFINED_BY' && e.kind !== 'SUPERSEDES') continue;
           const a = byId.get(e.from_id), b = byId.get(e.to_id);
           if (!a || !b) continue;
-          const color = e.kind === 'REFINED_BY' ? '#AD6F17' : '#277682';
-          svg += `<path d="M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${cx} ${cy} ${b.x.toFixed(1)} ${b.y.toFixed(1)}" fill="none" stroke="${color}" stroke-opacity="0.28" stroke-width="1.2" ${e.kind === 'REFINED_BY' ? 'stroke-dasharray="3 3"' : ''}/>`;
+          const isSup = e.kind === 'REFINED_BY' || e.kind === 'SUPERSEDES';
+          const color = isSup ? tc.fading : tc.teal;
+          svg += `<path d="M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${cx} ${cy} ${b.x.toFixed(1)} ${b.y.toFixed(1)}" fill="none" stroke="${color}" stroke-opacity="0.32" stroke-width="1.2" ${isSup ? 'stroke-dasharray="3 3"' : ''}/>`;
         }
       }
 
       for (const d of dotPos) {
-        const fill = d.status === 'fading' ? '#AD6F17' : '#1F4F43';
+        const fill = d.status === 'fading' ? tc.fading : tc.derived;
         const vit = Math.round(((typeof d.m.vitality === 'number' ? d.m.vitality : 1) * 100));
         svg += `
-          <g class="dot-node" data-mid="${esc(d.m.memory_id)}" data-tip="${esc(nodeTitle(d.m))} · ${esc(d.m.kind || 'fact')} · ${d.m.hit_count} hits · ${vit}%">
-            ${d.status === 'fading' ? `<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${(d.dotR + 3.5).toFixed(1)}" fill="none" stroke="#AD6F17" stroke-opacity="0.4" stroke-dasharray="2 2"/>` : ''}
-            <circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${d.dotR.toFixed(1)}" fill="${fill}" stroke="#FFFFFF" stroke-width="1.4"/>
+          <g class="dot-node" data-mid="${esc(d.m.memory_id)}" data-x="${d.x.toFixed(1)}" data-y="${d.y.toFixed(1)}" data-title="${esc(nodeTitle(d.m))}" data-meta="${esc(d.m.kind || 'fact')} · ${d.m.hit_count} hits · ${vit}%" data-tip="${esc(nodeTitle(d.m))} · ${esc(d.m.kind || 'fact')} · ${d.m.hit_count} hits · ${vit}%">
+            ${d.status === 'fading' ? `<circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${(d.dotR + 3.5).toFixed(1)}" fill="none" stroke="${tc.fading}" stroke-opacity="0.45" stroke-dasharray="2 2"/>` : ''}
+            <circle cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${d.dotR.toFixed(1)}" fill="${fill}" stroke="${tc.surface}" stroke-width="1.4"/>
           </g>
         `;
       }
@@ -1446,9 +1794,9 @@
         const x = cx + Math.cos(angle) * (outerR + 18);
         const y = cy + Math.sin(angle) * (outerR + 18);
         svg += `
-          <g class="dot-node falling-leaf" data-mid="${esc(m.memory_id)}" data-tip="${esc(nodeTitle(m))} · shed">
-            <line x1="${(cx + Math.cos(angle) * outerR).toFixed(1)}" y1="${(cy + Math.sin(angle) * outerR).toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#838E88" stroke-opacity="0.35" stroke-dasharray="2 3"/>
-            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="#FFFFFF" stroke="#838E88" stroke-width="1.4"/>
+          <g class="dot-node falling-leaf" data-mid="${esc(m.memory_id)}" data-x="${x.toFixed(1)}" data-y="${y.toFixed(1)}" data-title="${esc(nodeTitle(m))}" data-meta="shed leaf" data-tip="${esc(nodeTitle(m))} · shed">
+            <line x1="${(cx + Math.cos(angle) * outerR).toFixed(1)}" y1="${(cy + Math.sin(angle) * outerR).toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${tc.ink3}" stroke-opacity="0.35" stroke-dasharray="2 3"/>
+            <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${tc.surface}" stroke="${tc.ink3}" stroke-width="1.4"/>
           </g>
         `;
       });
@@ -1458,28 +1806,45 @@
         const x = cx + Math.cos(angle) * (innerR - 9);
         const y = cy + Math.sin(angle) * (innerR - 9);
         const key = c.source_ref ? c.source_ref.key : c.span_id;
-        svg += `<circle class="dot-node" data-tip="Core · ${esc(key)} · ${c.hit_count} hits" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="#AD6F17" fill-opacity="0.82"/>`;
+        svg += `<circle class="dot-node" data-x="${x.toFixed(1)}" data-y="${y.toFixed(1)}" data-title="${esc(key)}" data-meta="Hot Core · ${c.hit_count} hits" data-tip="Core · ${esc(key)} · ${c.hit_count} hits" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="${tc.fading}" fill-opacity="0.86"/>`;
       });
 
       const dLabel = isHits ? `${dVal} hits` : fmtBytes(dVal);
       const cLabel = isHits ? `${cVal}` : fmtBytes(cVal);
       svg += `
         <g transform="translate(${cx}, ${(cy - outerR - 14).toFixed(1)})">
-          <rect x="-86" y="-12" width="172" height="22" rx="11" fill="#FFFFFF" stroke="#E2E6E3"/>
-          <text x="0" y="3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="#1F4F43">DERIVED · ${esc(dLabel)} (${dPct.toFixed(0)}%)</text>
+          <rect x="-86" y="-12" width="172" height="22" rx="11" fill="${tc.surface}" stroke="${tc.border}"/>
+          <text x="0" y="3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="${tc.derived}">DERIVED · ${esc(dLabel)} (${dPct.toFixed(0)}%)</text>
         </g>
-        <text x="${cx}" y="${cy - 14}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="#525C57">CORE</text>
-        <text x="${cx}" y="${cy + 10}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="700" fill="#181C1A">${esc(cLabel)}</text>
-        <text x="${cx}" y="${cy + 26}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="#838E88">${cPct.toFixed(0)}%</text>
+        <text x="${cx}" y="${cy - 14}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="${tc.ink2}">CORE</text>
+        <text x="${cx}" y="${cy + 10}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="700" fill="${tc.ink}">${esc(cLabel)}</text>
+        <text x="${cx}" y="${cy + 26}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="${tc.ink3}">${cPct.toFixed(0)}%</text>
       `;
 
       const el = $('concentric-svg');
+      const pop = $('ring-popover');
       el.innerHTML = svg;
       el.querySelectorAll('.dot-node').forEach((node) => {
-        node.addEventListener('mouseenter', () => { $('ov-caption').textContent = node.dataset.tip || 'Derived · Core'; });
-        node.addEventListener('mouseleave', () => { $('ov-caption').textContent = 'Derived · Core'; });
+        node.addEventListener('mouseenter', () => {
+          $('ov-caption').textContent = node.dataset.tip || 'Derived · Core';
+          if (pop && node.dataset.x && node.dataset.y) {
+            const rect = el.getBoundingClientRect();
+            const cardRect = el.parentElement.getBoundingClientRect();
+            const px = (parseFloat(node.dataset.x) / 440) * rect.width + (rect.left - cardRect.left);
+            const py = (parseFloat(node.dataset.y) / 400) * rect.height + (rect.top - cardRect.top);
+            pop.style.left = `${px}px`;
+            pop.style.top = `${py}px`;
+            pop.innerHTML = `<div style="font-weight:600; color:var(--ink);">${esc(node.dataset.title || '')}</div><div class="mono muted" style="font-size:11px; margin-top:2px;">${esc(node.dataset.meta || '')}</div>`;
+            pop.classList.add('visible');
+          }
+        });
+        node.addEventListener('mouseleave', () => {
+          $('ov-caption').textContent = 'Derived · Core';
+          if (pop) pop.classList.remove('visible');
+        });
         if (node.dataset.mid) {
           node.addEventListener('click', () => {
+            if (pop) pop.classList.remove('visible');
             state.selectedMemoryId = node.dataset.mid;
             switchTab('derived');
             loadDerivedDetail(node.dataset.mid);
@@ -1489,6 +1854,7 @@
     }
 
     function renderPruningSvg(st) {
+      const tc = svgTheme();
       const pruned = st.total_pruned_candidates || 0;
       const scanned = st.total_scanned_candidates || 0;
       const tot = Math.max(pruned + scanned, 1);
@@ -1496,31 +1862,32 @@
       const scanW = Math.max(12, ((scanned / tot) * 300));
       const pruneW = Math.max(0, 300 - scanW);
       $('funnel-svg').innerHTML = `
-        <rect x="4" y="14" width="300" height="14" rx="7" fill="#ECF1F6"/>
-        <rect x="4" y="14" width="${pruneW.toFixed(1)}" height="14" rx="7" fill="#DCE5E1"/>
-        <rect x="${(4 + pruneW).toFixed(1)}" y="14" width="${scanW.toFixed(1)}" height="14" rx="7" fill="#344B63"/>
-        <text x="4" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="18" font-weight="700" fill="#181C1A">${ratio.toFixed(0)}%</text>
-        <text x="58" y="49" font-family="JetBrains Mono, monospace" font-size="11" fill="#838E88">pruned before exact rank</text>
+        <rect x="4" y="14" width="300" height="14" rx="7" fill="${tc.coreSoft}"/>
+        <rect x="4" y="14" width="${pruneW.toFixed(1)}" height="14" rx="7" fill="${tc.derivedTrack}"/>
+        <rect x="${(4 + pruneW).toFixed(1)}" y="14" width="${scanW.toFixed(1)}" height="14" rx="7" fill="${tc.core}"/>
+        <text x="4" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="18" font-weight="700" fill="${tc.ink}">${ratio.toFixed(0)}%</text>
+        <text x="58" y="49" font-family="JetBrains Mono, monospace" font-size="11" fill="${tc.ink3}">pruned before exact rank</text>
       `;
       $('funnel-sub').textContent = `${pruned.toLocaleString()} skipped · ${scanned.toLocaleString()} scored`;
     }
 
     function renderLatencySvg(st) {
+      const tc = svgTheme();
       const t1 = st.tier1_avg_latency_ms || 0;
       const t2 = st.tier2_avg_latency_ms || 0;
       const mx = Math.max(t1, t2, 1);
       const w1 = Math.max(10, (t1 / mx) * 190);
       const w2 = Math.max(10, (t2 / mx) * 190);
       $('latency-svg').innerHTML = `
-        <text x="4" y="18" font-family="JetBrains Mono, monospace" font-size="11" fill="#1F4F43">Derived</text>
-        <rect x="64" y="9" width="190" height="10" rx="5" fill="#F2F4F3"/>
-        <rect x="64" y="9" width="${w1.toFixed(1)}" height="10" rx="5" fill="#1F4F43"/>
-        <text x="262" y="18" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#181C1A">${t1.toFixed(1)}ms</text>
+        <text x="4" y="18" font-family="JetBrains Mono, monospace" font-size="11" fill="${tc.derived}">Derived</text>
+        <rect x="64" y="9" width="190" height="10" rx="5" fill="${tc.track}"/>
+        <rect x="64" y="9" width="${w1.toFixed(1)}" height="10" rx="5" fill="${tc.derived}"/>
+        <text x="262" y="18" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="${tc.ink}">${t1.toFixed(1)}ms</text>
 
-        <text x="4" y="46" font-family="JetBrains Mono, monospace" font-size="11" fill="#344B63">Core</text>
-        <rect x="64" y="37" width="190" height="10" rx="5" fill="#F2F4F3"/>
-        <rect x="64" y="37" width="${w2.toFixed(1)}" height="10" rx="5" fill="#344B63"/>
-        <text x="262" y="46" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="#181C1A">${t2.toFixed(1)}ms</text>
+        <text x="4" y="46" font-family="JetBrains Mono, monospace" font-size="11" fill="${tc.core}">Core</text>
+        <rect x="64" y="37" width="190" height="10" rx="5" fill="${tc.track}"/>
+        <rect x="64" y="37" width="${w2.toFixed(1)}" height="10" rx="5" fill="${tc.core}"/>
+        <text x="262" y="46" font-family="JetBrains Mono, monospace" font-size="11" font-weight="600" fill="${tc.ink}">${t2.toFixed(1)}ms</text>
       `;
       $('latency-sub').textContent = t1 > 0 && t2 > 0 ? `Derived ${(t2 / t1).toFixed(1)}× faster` : '—';
     }
@@ -1618,12 +1985,14 @@
       if (resp.tier_policy === 'blended') {
         const dCnt = resp.hits.filter((h) => h.tier === 'derived').length;
         const cCnt = resp.hits.filter((h) => h.tier === 'ingested').length;
+        const deduped = resp.deduped_core_count || 0;
         tr.innerHTML = `
           <span class="trace-step">Blended · ${resp.hits.length}/${topK}</span>
           <span class="trace-arrow">→</span>
           <span class="trace-step ${dCnt ? 'active-derived' : ''}">Derived · ${dCnt}</span>
           <span class="trace-arrow">+</span>
           <span class="trace-step ${cCnt ? 'active-core' : ''}">Core · ${cCnt}${pct ? ` (${pct}% pruned)` : ''}</span>
+          ${deduped > 0 ? `<span class="trace-step" title="Core chunks excluded because their Derived statement matched">−${deduped} deduped</span>` : ''}
           <span class="trace-arrow">→</span>
           <span class="trace-step">${resp.latency_ms.toFixed(1)}ms</span>
         `;
@@ -1926,18 +2295,36 @@
         pos.set(n.id, { x, y, n, zone: 'core' });
       });
 
+      const tc = svgTheme();
+      const applyGraphViewBox = () => {
+        const w = 960 / state.graphZoom;
+        const h = 365 / state.graphZoom;
+        const x = (960 - w) / 2 + state.graphPan.x;
+        const y = (365 - h) / 2 + state.graphPan.y;
+        svgEl.setAttribute('viewBox', `${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}`);
+        const zr = $('graph-zoom-reset');
+        if (zr) zr.textContent = `${Math.round(state.graphZoom * 100)}%`;
+      };
+      applyGraphViewBox();
+
       const entFilter = state.derivedEntityFilter;
       const matchesEnt = (n) => !entFilter || (n.entities || []).includes(entFilter);
 
+      // Apply user drag offsets cleanly
+      for (const [id, pt] of pos.entries()) {
+        const off = state.nodeDragOffsets[id];
+        if (off) { pt.x += off.dx; pt.y += off.dy; }
+      }
+
       let html = `
-        <line x1="20" y1="224" x2="${canopyW + 10}" y2="224" stroke="#E2E6E3" stroke-dasharray="3 4"/>
-        <text x="24" y="24" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="#1F4F43" letter-spacing="0.06em">DERIVED STATEMENTS</text>
-        <text x="24" y="242" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="#344B63" letter-spacing="0.06em">CORE CHUNKS</text>
+        <line x1="20" y1="224" x2="${canopyW + 10}" y2="224" stroke="${tc.border}" stroke-dasharray="3 4"/>
+        <text x="24" y="24" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="${tc.derived}" letter-spacing="0.06em">DERIVED STATEMENTS</text>
+        <text x="24" y="242" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="${tc.core}" letter-spacing="0.06em">CORE CHUNKS</text>
       `;
       if (leafDerived.length) {
         html += `
-          <line x1="716" y1="20" x2="716" y2="344" stroke="#E2E6E3" stroke-dasharray="3 4"/>
-          <text x="734" y="24" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="#AD6F17" letter-spacing="0.06em">FALLING LEAVES</text>
+          <line x1="716" y1="20" x2="716" y2="344" stroke="${tc.border}" stroke-dasharray="3 4"/>
+          <text x="734" y="24" font-family="JetBrains Mono" font-size="10" font-weight="600" fill="${tc.fading}" letter-spacing="0.06em">FALLING LEAVES</text>
         `;
       }
 
@@ -1955,11 +2342,11 @@
         }
         const dim = entFilter && !(matchesEnt(a.n) || matchesEnt(b.n));
         const isSup = e.kind === 'SUPERSEDES' || e.kind === 'REFINED_BY' || e.kind === 'SUPERSEDED_BY';
-        const color = e.kind === 'DERIVED_FROM' ? '#1F4F43'
-          : e.kind === 'RELATES_TO' ? '#277682'
-          : isSup ? '#AD6F17'
-          : '#98A29C';
-        const op = dim ? '0.08' : e.kind === 'DERIVED_FROM' ? '0.20' : '0.58';
+        const color = e.kind === 'DERIVED_FROM' ? tc.derived
+          : e.kind === 'RELATES_TO' ? tc.teal
+          : isSup ? tc.fading
+          : tc.ink3;
+        const op = dim ? '0.08' : e.kind === 'DERIVED_FROM' ? '0.24' : '0.62';
         const dash = (isSup || e.kind === 'CO_OCCURS_IN_QUERY') ? 'stroke-dasharray="4 3"' : '';
         const mx = (a.x + b.x) / 2;
         const my = a.n.kind === b.n.kind ? Math.min(a.y, b.y) - 34 : (a.y + b.y) / 2;
@@ -1982,39 +2369,39 @@
           const circ = 2 * Math.PI * ringR;
           const dashOff = circ * (1 - vit);
           html += `
-            <g class="graph-node" data-id="${esc(id)}" data-kind="derived" ${gOp} style="cursor:pointer;">
+            <g class="graph-node" data-id="${esc(id)}" data-kind="derived" ${gOp} style="cursor:grab;">
               <title>${esc(n.title || n.label)} · ${n.hits} hits · vitality ${Math.round(vit * 100)}%</title>
-              ${isSel ? `<circle cx="${pt.x}" cy="${pt.y}" r="${ringR + 4}" fill="none" stroke="#181C1A" stroke-width="1.6" stroke-dasharray="3 2"/>` : ''}
-              <circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="none" stroke="#DCE5E1" stroke-width="2.2"/>
-              <circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="none" stroke="#1F4F43" stroke-width="2.2" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(-90 ${pt.x} ${pt.y})"/>
-              <circle cx="${pt.x}" cy="${pt.y}" r="${r}" fill="#FFFFFF" stroke="#E2E6E3" stroke-width="1"/>
-              <text x="${pt.x}" y="${pt.y + 4}" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" font-weight="600" fill="#1F4F43">${n.hits}</text>
-              <text x="${pt.x}" y="${pt.y + ringR + 15}" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10.5" font-weight="600" fill="#181C1A">${esc(shortT)}</text>
+              ${isSel ? `<circle cx="${pt.x}" cy="${pt.y}" r="${ringR + 4}" fill="none" stroke="${tc.ink}" stroke-width="1.6" stroke-dasharray="3 2"/>` : ''}
+              <circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="none" stroke="${tc.derivedTrack}" stroke-width="2.2"/>
+              <circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="none" stroke="${tc.derived}" stroke-width="2.2" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(-90 ${pt.x} ${pt.y})"/>
+              <circle cx="${pt.x}" cy="${pt.y}" r="${r}" fill="${tc.surface}" stroke="${tc.border}" stroke-width="1"/>
+              <text x="${pt.x}" y="${pt.y + 4}" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" font-weight="600" fill="${tc.derived}">${n.hits}</text>
+              <text x="${pt.x}" y="${pt.y + ringR + 15}" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10.5" font-weight="600" fill="${tc.ink}">${esc(shortT)}</text>
             </g>
           `;
         } else if (pt.zone === 'fading' || pt.zone === 'shed') {
           const isShed = pt.zone === 'shed';
-          const stroke = isShed ? '#838E88' : '#AD6F17';
-          const fill = isShed ? '#FFFFFF' : '#FBF2E2';
+          const stroke = isShed ? tc.ink3 : tc.fading;
+          const fill = isShed ? tc.surface : tc.fadingSoft;
           html += `
-            <g class="graph-node falling-leaf" data-id="${esc(id)}" data-kind="derived" ${gOp} style="animation-delay:${(pt.x % 4) * 0.6}s;">
+            <g class="graph-node falling-leaf" data-id="${esc(id)}" data-kind="derived" ${gOp} style="animation-delay:${(pt.x % 4) * 0.6}s; cursor:grab;">
               <title>${esc(n.title || n.label)} · ${isShed ? 'shed leaf' : `fading · vitality ${Math.round((n.vitality || 0) * 100)}%`}</title>
               <path d="M ${pt.x - 14} ${pt.y - 44} Q ${pt.x + 8} ${pt.y - 28} ${pt.x} ${pt.y - 13}" fill="none" stroke="${stroke}" stroke-opacity="0.34" stroke-dasharray="2 3"/>
-              ${isSel ? `<circle cx="${pt.x}" cy="${pt.y}" r="18" fill="none" stroke="#181C1A" stroke-width="1.5" stroke-dasharray="3 2"/>` : ''}
+              ${isSel ? `<circle cx="${pt.x}" cy="${pt.y}" r="18" fill="none" stroke="${tc.ink}" stroke-width="1.5" stroke-dasharray="3 2"/>` : ''}
               <path d="M ${pt.x} ${pt.y - 13} C ${pt.x + 12} ${pt.y - 6}, ${pt.x + 12} ${pt.y + 8}, ${pt.x} ${pt.y + 13} C ${pt.x - 12} ${pt.y + 8}, ${pt.x - 12} ${pt.y - 6}, ${pt.x} ${pt.y - 13} Z" fill="${fill}" stroke="${stroke}" stroke-width="1.6"/>
               <line x1="${pt.x}" y1="${pt.y - 9}" x2="${pt.x}" y2="${pt.y + 10}" stroke="${stroke}" stroke-opacity="0.45" stroke-width="1"/>
               <text x="${pt.x}" y="${pt.y + 27}" text-anchor="middle" font-family="JetBrains Mono" font-size="9.5" fill="${stroke}">${esc(shortT)}</text>
             </g>
           `;
         } else {
-          const fill = n.status === 'hot' ? '#FBF2E2' : '#ECF1F6';
-          const stroke = n.status === 'hot' ? '#AD6F17' : '#344B63';
+          const fill = n.status === 'hot' ? tc.fadingSoft : tc.coreSoft;
+          const stroke = n.status === 'hot' ? tc.fading : tc.core;
           html += `
             <g class="graph-node" data-id="${esc(id)}" data-kind="span">
               <title>${esc(n.label)} · ${n.hits} hits</title>
               <rect x="${pt.x - 12}" y="${pt.y - 9}" width="24" height="18" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.4"/>
               <text x="${pt.x}" y="${pt.y + 3.5}" text-anchor="middle" font-family="JetBrains Mono" font-size="9" font-weight="600" fill="${stroke}">${n.hits}</text>
-              <text x="${pt.x}" y="${pt.y + 21}" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="#525C57">${esc(shortT)}</text>
+              <text x="${pt.x}" y="${pt.y + 21}" text-anchor="middle" font-family="JetBrains Mono" font-size="9" fill="${tc.ink2}">${esc(shortT)}</text>
             </g>
           `;
         }
@@ -2022,7 +2409,32 @@
 
       svgEl.innerHTML = html;
       svgEl.querySelectorAll('.graph-node[data-kind="derived"]').forEach((gEl) => {
+        let moved = false;
+        gEl.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          moved = false;
+          const id = gEl.dataset.id;
+          const startX = e.clientX, startY = e.clientY;
+          const orig = state.nodeDragOffsets[id] || { dx: 0, dy: 0 };
+          const scale = (960 / state.graphZoom) / Math.max(svgEl.getBoundingClientRect().width, 1);
+          const onMove = (ev) => {
+            const dx = (ev.clientX - startX) * scale;
+            const dy = (ev.clientY - startY) * scale;
+            if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+            if (moved) {
+              state.nodeDragOffsets[id] = { dx: orig.dx + dx, dy: orig.dy + dy };
+              renderMemoryGraph();
+            }
+          };
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+          };
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        });
         gEl.addEventListener('click', () => {
+          if (moved) return;
           state.selectedMemoryId = gEl.dataset.id;
           renderDerivedList();
           renderMemoryGraph();
@@ -2059,6 +2471,21 @@
         });
         const entities = (m && m.entities) ? m.entities : [];
         const reinf = m && m.reinforcement_count > 1 ? `<span class="badge derived">×${m.reinforcement_count} reinforced</span>` : '';
+        const extBadge = m && m.extractor ? `<span class="badge teal" title="AI Knowledge Extractor">${esc(m.extractor)}</span>` : '';
+
+        // Inline SUPERSEDES diff (if this statement superseded an older statement or was superseded by a newer one)
+        let supersedesDiffHtml = '';
+        const supEdge = (data.supersedes || []).find((e) => e.from_id === memoryId) || (data.refined_by || []).find((e) => e.to_id === memoryId);
+        if (supEdge && m) {
+          const oldId = supEdge.from_id === memoryId ? supEdge.to_id : supEdge.from_id;
+          const oldMem = state.memories.find((x) => x.memory_id === oldId);
+          if (oldMem && oldMem.text) {
+            supersedesDiffHtml = `
+              <div class="kicker">Supersedes Diff</div>
+              <div class="diff-box">${renderWordDiff(oldMem.text, m.text)}</div>
+            `;
+          }
+        }
 
         $('derived-detail').innerHTML = `
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
@@ -2067,9 +2494,11 @@
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span class="badge ${st === 'active' ? 'derived' : st === 'fading' ? 'fading' : 'shed'}">${st}</span>
                 ${m && m.kind ? `<span class="badge core">${esc(m.kind)}</span>` : ''}
+                ${extBadge}
                 ${reinf}
                 ${m ? `<span class="mono muted">${m.hit_count} hits · vitality ${vit}%</span>` : ''}
               </div>
+              ${m ? `<div class="mono muted" style="font-size:10.5px; margin-top:4px;">${m.statement_hash ? esc(m.statement_hash) + ' · ' : ''}created ${fmtTime(m.created_at_ms)}${m.last_hit_at_ms ? ' · last hit ' + fmtTime(m.last_hit_at_ms) : ''}</div>` : ''}
             </div>
             ${m && !m.retired
               ? `<button class="pill danger" id="shed-mem-btn">Shed</button>`
@@ -2079,6 +2508,8 @@
           <div style="padding:14px 16px; border-left:3px solid ${st === 'active' ? 'var(--derived)' : 'var(--fading)'}; background:var(--canvas); border-radius:0 8px 8px 0; font-size:14px; line-height:1.6; color:var(--ink); margin-bottom:14px;">
             ${m ? esc(m.text) : '—'}
           </div>
+
+          ${supersedesDiffHtml}
 
           ${entities.length ? `<div class="kicker">Entities</div><div class="entity-row" style="margin-bottom:14px;">${entities.map((e) => `<span class="entity-tag det-ent" data-ent="${esc(e)}">${esc(e)}</span>`).join('')}</div>` : ''}
 
@@ -2640,9 +3071,259 @@
       state.token = $('token-input').value.trim();
       localStorage.setItem('ruminex_token', state.token);
       $('modal-token').classList.remove('open');
+      connectEventStream();
       refreshAll();
     });
 
+    /* ==================== WAVE 1: PAN/ZOOM, SSE LIVE FEED, CMD+K, CODE DRAWER, DEMO ==================== */
+    $('graph-zoom-in').addEventListener('click', () => { state.graphZoom = Math.min(2.6, +(state.graphZoom * 1.2).toFixed(2)); renderMemoryGraph(); });
+    $('graph-zoom-out').addEventListener('click', () => { state.graphZoom = Math.max(0.55, +(state.graphZoom / 1.2).toFixed(2)); renderMemoryGraph(); });
+    $('graph-zoom-reset').addEventListener('click', () => { state.graphZoom = 1; state.graphPan = { x: 0, y: 0 }; state.nodeDragOffsets = {}; renderMemoryGraph(); });
+
+    (() => {
+      const svg = $('memory-graph-svg');
+      svg.addEventListener('wheel', (e) => {
+        if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 4) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.1 : 0.91;
+        state.graphZoom = Math.max(0.55, Math.min(2.6, +(state.graphZoom * factor).toFixed(2)));
+        renderMemoryGraph();
+      }, { passive: false });
+      svg.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.graph-node')) return;
+        const sx = e.clientX, sy = e.clientY;
+        const sp = { ...state.graphPan };
+        const scale = (960 / state.graphZoom) / Math.max(svg.getBoundingClientRect().width, 1);
+        const onMove = (ev) => {
+          state.graphPan = { x: sp.x - (ev.clientX - sx) * scale, y: sp.y - (ev.clientY - sy) * scale };
+          renderMemoryGraph();
+        };
+        const onUp = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    })();
+
+    function appendDistillConsole(line) {
+      const box = $('distill-live-console');
+      const lines = $('distill-console-lines');
+      if (!box || !lines) return;
+      box.classList.add('visible');
+      const d = document.createElement('div');
+      d.className = 'distill-log-line';
+      d.textContent = `[${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}] ${line}`;
+      lines.prepend(d);
+      while (lines.children.length > 10) lines.removeChild(lines.lastChild);
+    }
+    $('distill-console-clear').addEventListener('click', () => $('distill-live-console').classList.remove('visible'));
+
+    function pulseConcentricRing() {
+      const pr = $('concentric-pulse-ring');
+      if (!pr) return;
+      pr.classList.remove('live-pulse');
+      void pr.offsetWidth;
+      pr.classList.add('live-pulse');
+    }
+
+    function renderLiveFeed() {
+      const wrap = $('live-feed-list');
+      if (!wrap) return;
+      const items = state.liveEvents.slice(0, 6);
+      if (!items.length) {
+        wrap.innerHTML = '<div class="mono muted" style="padding:6px 0;">Waiting for live recalls, ingests, or Distill events…</div>';
+        return;
+      }
+      const dotColor = (k) => k.startsWith('distill') ? 'var(--derived)'
+        : k === 'recall' ? 'var(--teal)'
+        : k === 'ingest' || k === 'demo_loaded' ? 'var(--core)'
+        : 'var(--fading)';
+      wrap.innerHTML = items.map((ev) => `
+        <div class="feed-row">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <span class="feed-dot" style="background:${dotColor(ev.kind)};"></span>
+            <span class="badge shed">${esc(ev.kind)}</span>
+            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(ev.summary)}</span>
+          </div>
+          <span class="mono muted" style="flex-shrink:0;">${fmtTime(ev.ts_ms)}</span>
+        </div>
+      `).join('');
+    }
+
+    function handleIncomingEvent(ev) {
+      if (!ev || !ev.kind) return;
+      state.liveEvents.unshift(ev);
+      if (state.liveEvents.length > 30) state.liveEvents.length = 30;
+      renderLiveFeed();
+      pulseConcentricRing();
+      if (ev.kind === 'distill_start' || ev.kind === 'distill_done') {
+        appendDistillConsole(ev.summary);
+      }
+      if (ev.kind === 'distill_done' || ev.kind === 'ingest' || ev.kind === 'shed' || ev.kind === 'restore' || ev.kind === 'demo_loaded') {
+        refreshAll();
+      }
+    }
+
+    function connectEventStream() {
+      if (state.eventSource) { try { state.eventSource.close(); } catch {} }
+      api('/v1/events/recent').then((evs) => {
+        if (Array.isArray(evs)) { state.liveEvents = evs; renderLiveFeed(); }
+      }).catch(() => {});
+      const qs = state.token ? `?token=${encodeURIComponent(state.token)}` : '';
+      const es = new EventSource(`/v1/events${qs}`);
+      state.eventSource = es;
+      const kinds = ['recall', 'ingest', 'delete', 'distill_start', 'distill_done', 'shed', 'restore', 'demo_loaded'];
+      kinds.forEach((k) => {
+        es.addEventListener(k, (e) => {
+          try { handleIncomingEvent(JSON.parse(e.data)); } catch {}
+        });
+      });
+      es.onopen = () => {
+        if ($('ov-sse-badge')) $('ov-sse-badge').textContent = '● SSE live';
+        if ($('live-feed-status')) $('live-feed-status').textContent = 'Connected';
+      };
+      es.onerror = () => {
+        if ($('ov-sse-badge')) $('ov-sse-badge').textContent = '○ reconnecting';
+        if ($('live-feed-status')) $('live-feed-status').textContent = 'Reconnecting…';
+      };
+    }
+
+    // 1-Click Demo Loader
+    $('ov-load-demo-btn').addEventListener('click', async () => {
+      const btn = $('ov-load-demo-btn');
+      btn.disabled = true;
+      btn.textContent = 'Loading demo…';
+      try {
+        await api('/v1/demo/seed', { method: 'POST', body: JSON.stringify({ bucket: state.bucket }) });
+        await refreshAll();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Load Sample Memory';
+      }
+    });
+
+    // Global Command Palette (⌘K)
+    function openCmdK() {
+      $('cmdk-input').value = '';
+      renderCmdK('');
+      $('modal-cmdk').classList.add('open');
+      setTimeout(() => $('cmdk-input').focus(), 30);
+    }
+    function renderCmdK(q) {
+      const lc = q.trim().toLowerCase();
+      const actions = [
+        { label: 'Overview · Concentric Memory', hint: 'Tab', run: () => switchTab('overview') },
+        { label: 'Search · Blended Derived + Core', hint: 'Tab', run: () => switchTab('search') },
+        { label: 'Core · Chunk Stream', hint: 'Tab', run: () => switchTab('core') },
+        { label: 'Distill · Schedules & History', hint: 'Tab', run: () => switchTab('distill') },
+        { label: 'Derived · Atomic Statement Graph', hint: 'Tab', run: () => switchTab('derived') },
+        { label: 'Run Distill Now', hint: 'Action', run: () => { switchTab('distill'); triggerDistillNow($('ds-run-btn')); } },
+        { label: 'Ingest Document to Core', hint: 'Modal', run: () => openIngestModal() },
+        { label: `Switch to ${state.theme === 'dark' ? 'Light' : 'Dark (Fjord Night)'} Theme`, hint: 'Theme', run: () => applyTheme(state.theme === 'dark' ? 'light' : 'dark') },
+        { label: 'Use Ruminex in Code (MCP / Python / curl / TS)', hint: 'Code', run: () => openCodeModal() },
+        { label: 'Verify BLAKE3 CAS Integrity', hint: 'Audit', run: () => $('open-verify-btn').click() },
+        { label: 'Load Sample Demo Dataset', hint: 'Demo', run: () => $('ov-load-demo-btn').click() },
+      ];
+      for (const m of state.memories.slice(0, 20)) {
+        actions.push({
+          label: `${nodeTitle(m)} — ${m.text.slice(0, 56)}`,
+          hint: m.kind || 'statement',
+          run: () => { state.selectedMemoryId = m.memory_id; switchTab('derived'); loadDerivedDetail(m.memory_id); },
+        });
+      }
+      const filtered = lc ? actions.filter((a) => a.label.toLowerCase().includes(lc) || a.hint.toLowerCase().includes(lc)) : actions.slice(0, 12);
+      $('cmdk-list').innerHTML = filtered.length
+        ? filtered.map((a, i) => `
+          <div class="cmdk-item" data-ci="${i}">
+            <span style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(a.label)}</span>
+            <span class="badge shed">${esc(a.hint)}</span>
+          </div>
+        `).join('')
+        : '<div class="empty">No matching command or statement.</div>';
+      $('cmdk-list').querySelectorAll('.cmdk-item').forEach((el) => {
+        el.addEventListener('click', () => {
+          $('modal-cmdk').classList.remove('open');
+          filtered[+el.dataset.ci].run();
+        });
+      });
+    }
+    $('cmdk-input').addEventListener('input', (e) => renderCmdK(e.target.value));
+    $('cmdk-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const first = $('cmdk-list').querySelector('.cmdk-item');
+        if (first) first.click();
+      }
+    });
+
+    // Use-in-Code Modal (</>)
+    function openCodeModal() {
+      renderCodeSnippet();
+      $('modal-code').classList.add('open');
+    }
+    function renderCodeSnippet() {
+      const q = ($('search-input').value || 'refund window').trim();
+      const policy = $('search-policy').value || 'blended';
+      const k = parseInt($('search-k').value, 10) || 10;
+      const b = state.bucket || 'default';
+      const origin = window.location.origin || 'http://127.0.0.1:7420';
+      const snippets = {
+        mcp: JSON.stringify({
+          mcpServers: {
+            ruminex: {
+              command: 'ruminex',
+              args: ['mcp', '--path', './ruminex_store', '--bucket', b]
+            }
+          }
+        }, null, 2),
+        python: `from ruminex import MemoryStore
+
+store = MemoryStore.connect("${origin}")
+res = store.recall(
+    query=${JSON.stringify(q)},
+    bucket=${JSON.stringify(b)},
+    tier_policy=${JSON.stringify(policy)},
+    top_k=${k},
+    hydrate_evidence=True,
+)
+for hit in res.hits:
+    print(f"[{hit.tier}] {hit.score:.0%} {hit.title}: {hit.text}")`,
+        curl: `curl -s ${origin}/v1/recall \\
+  -H "Content-Type: application/json" \\
+  -d '${JSON.stringify({ query: q, bucket: b, tier_policy: policy, top_k: k, hydrate_evidence: true })}'`,
+        ts: `const res = await fetch("${origin}/v1/recall", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    query: ${JSON.stringify(q)},
+    bucket: ${JSON.stringify(b)},
+    tier_policy: ${JSON.stringify(policy)},
+    top_k: ${k},
+    hydrate_evidence: true,
+  }),
+});
+const { hits, deduped_core_count } = await res.json();
+console.log(hits);`,
+      };
+      $('code-snippet-box').textContent = snippets[state.codeLang] || snippets.mcp;
+    }
+    $('code-lang-tabs').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.codeLang = b.dataset.lang;
+        $('code-lang-tabs').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        renderCodeSnippet();
+      });
+    });
+    $('code-copy-btn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText($('code-snippet-box').textContent);
+        $('code-copy-btn').textContent = 'Copied ✓';
+        setTimeout(() => $('code-copy-btn').textContent = 'Copy Snippet', 1200);
+      } catch {}
+    });
+
+    applyTheme(state.theme);
+    connectEventStream();
     refreshAll();
   </script>
 </body>

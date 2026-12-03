@@ -497,71 +497,109 @@ impl HttpLlmKnowledgeExtractor {
     }
 
     fn invoke_json_prompt(&self, system_prompt: &str, user_prompt: &str) -> Result<String> {
+        let max_chars: usize = std::env::var("RUMINEX_EXTRACTOR_MAX_INPUT_CHARS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .filter(|&n| n >= 500)
+            .unwrap_or(6000);
+        let bounded_user = truncate_clean(user_prompt, max_chars);
         let timeout = std::time::Duration::from_secs(60);
-        if self.provider == "anthropic" {
-            let mut req = ureq::post(&self.endpoint)
-                .set("Content-Type", "application/json")
-                .set("anthropic-version", "2023-06-01")
-                .timeout(timeout);
-            if let Some(ref k) = self.api_key {
-                if !k.trim().is_empty() {
-                    req = req.set("x-api-key", k.trim());
+
+        let mut last_err: Option<RuminexError> = None;
+        for attempt in 0..3u32 {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(250 * (1u64 << attempt)));
+            }
+            let res = if self.provider == "anthropic" {
+                let mut req = ureq::post(&self.endpoint)
+                    .set("Content-Type", "application/json")
+                    .set("anthropic-version", "2023-06-01")
+                    .timeout(timeout);
+                if let Some(ref k) = self.api_key {
+                    if !k.trim().is_empty() {
+                        req = req.set("x-api-key", k.trim());
+                    }
+                }
+                let payload = serde_json::json!({
+                    "model": self.model,
+                    "max_tokens": 1024,
+                    "temperature": 0.1,
+                    "system": system_prompt,
+                    "messages": [
+                        { "role": "user", "content": bounded_user }
+                    ]
+                });
+                match req.send_json(payload) {
+                    Ok(resp) => resp
+                        .into_json::<AnthropicMessagesResp>()
+                        .map(|parsed| {
+                            parsed
+                                .content
+                                .into_iter()
+                                .filter_map(|b| b.text)
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                                .trim()
+                                .to_string()
+                        })
+                        .map_err(|e| RuminexError::Internal(format!("invalid Anthropic JSON: {e}"))),
+                    Err(e) => Err(RuminexError::Internal(format!("Anthropic HTTP error: {e}"))),
+                }
+            } else {
+                let mut req = ureq::post(&self.endpoint)
+                    .set("Content-Type", "application/json")
+                    .timeout(timeout);
+                if let Some(ref k) = self.api_key {
+                    if !k.trim().is_empty() {
+                        req = req.set("Authorization", &format!("Bearer {}", k.trim()));
+                    }
+                }
+                let payload = serde_json::json!({
+                    "model": self.model,
+                    "temperature": 0.1,
+                    "response_format": { "type": "json_object" },
+                    "messages": [
+                        { "role": "system", "content": system_prompt },
+                        { "role": "user", "content": bounded_user }
+                    ]
+                });
+                match req.send_json(payload) {
+                    Ok(resp) => resp
+                        .into_json::<ChatCompletionResp>()
+                        .map(|parsed| {
+                            parsed
+                                .choices
+                                .first()
+                                .and_then(|c| c.message.content.as_deref())
+                                .unwrap_or("")
+                                .trim()
+                                .to_string()
+                        })
+                        .map_err(|e| {
+                            RuminexError::Internal(format!("invalid LLM JSON envelope: {e}"))
+                        }),
+                    Err(e) => Err(RuminexError::Internal(format!("LLM HTTP error: {e}"))),
+                }
+            };
+
+            match res {
+                Ok(text) => return Ok(text),
+                Err(err) => {
+                    let msg = err.to_string();
+                    let retryable = msg.contains("429")
+                        || msg.contains("500")
+                        || msg.contains("502")
+                        || msg.contains("503")
+                        || msg.contains("504")
+                        || msg.contains("timed out");
+                    last_err = Some(err);
+                    if !retryable {
+                        break;
+                    }
                 }
             }
-            let payload = serde_json::json!({
-                "model": self.model,
-                "max_tokens": 1024,
-                "temperature": 0.1,
-                "system": system_prompt,
-                "messages": [
-                    { "role": "user", "content": user_prompt }
-                ]
-            });
-            let resp = req
-                .send_json(payload)
-                .map_err(|e| RuminexError::Internal(format!("Anthropic HTTP error: {e}")))?;
-            let parsed: AnthropicMessagesResp = resp
-                .into_json()
-                .map_err(|e| RuminexError::Internal(format!("invalid Anthropic JSON: {e}")))?;
-            let text = parsed
-                .content
-                .into_iter()
-                .filter_map(|b| b.text)
-                .collect::<Vec<_>>()
-                .join("\n");
-            Ok(text.trim().to_string())
-        } else {
-            let mut req = ureq::post(&self.endpoint)
-                .set("Content-Type", "application/json")
-                .timeout(timeout);
-            if let Some(ref k) = self.api_key {
-                if !k.trim().is_empty() {
-                    req = req.set("Authorization", &format!("Bearer {}", k.trim()));
-                }
-            }
-            let payload = serde_json::json!({
-                "model": self.model,
-                "temperature": 0.1,
-                "response_format": { "type": "json_object" },
-                "messages": [
-                    { "role": "system", "content": system_prompt },
-                    { "role": "user", "content": user_prompt }
-                ]
-            });
-            let resp = req
-                .send_json(payload)
-                .map_err(|e| RuminexError::Internal(format!("LLM HTTP error: {e}")))?;
-            let parsed: ChatCompletionResp = resp
-                .into_json()
-                .map_err(|e| RuminexError::Internal(format!("invalid LLM JSON envelope: {e}")))?;
-            Ok(parsed
-                .choices
-                .first()
-                .and_then(|c| c.message.content.as_deref())
-                .unwrap_or("")
-                .trim()
-                .to_string())
         }
+        Err(last_err.unwrap_or_else(|| RuminexError::Internal("LLM call failed".to_string())))
     }
 
     fn call_llm(

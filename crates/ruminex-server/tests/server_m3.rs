@@ -492,7 +492,31 @@ async fn server_multi_writer_and_full_api_with_nordic_ui() {
         .unwrap();
     assert_eq!(deleted["deleted"], true);
 
-    // 7. Store stats confirm all 12 concurrent writes committed intact
+    // 7. Verify live SSE recent events ring buffer and 1-click demo seed endpoint
+    let evs: Value = client
+        .get(format!("{base}/v1/events/recent"))
+        .header("Authorization", &auth)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!evs.as_array().unwrap().is_empty());
+
+    let demo_res: Value = client
+        .post(format!("{base}/v1/demo/seed"))
+        .header("Authorization", &auth)
+        .json(&json!({ "bucket": "demo_bucket" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(demo_res["promoted"].as_u64().unwrap() >= 1);
+
+    // 8. Store stats confirm all writes committed intact
     let stats: Value = client
         .get(format!("{base}/v1/stats"))
         .header("Authorization", &auth)
@@ -502,6 +526,6 @@ async fn server_multi_writer_and_full_api_with_nordic_ui() {
         .json()
         .await
         .unwrap();
-    assert_eq!(stats["object_count"], 12);
+    assert!(stats["object_count"].as_u64().unwrap() >= 12);
     assert!(store.verify().unwrap().ok);
 }

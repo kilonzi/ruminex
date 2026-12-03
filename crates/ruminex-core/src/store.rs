@@ -1521,6 +1521,7 @@ impl MemoryStore {
                         escalated: false,
                         candidates_scanned: t1_scanned,
                         candidates_pruned: 0,
+                        deduped_core_count: 0,
                         latency_ms,
                         hits,
                     };
@@ -1708,6 +1709,7 @@ impl MemoryStore {
                     escalated: false,
                     candidates_scanned: blended_t1_scanned,
                     candidates_pruned,
+                    deduped_core_count: 0,
                     latency_ms,
                     hits,
                 };
@@ -1738,6 +1740,7 @@ impl MemoryStore {
                 escalated,
                 candidates_scanned: 0,
                 candidates_pruned,
+                deduped_core_count: 0,
                 latency_ms,
                 hits: Vec::new(),
             };
@@ -1755,8 +1758,10 @@ impl MemoryStore {
         })?;
 
         let mut scored: Vec<(f32, f32, f32, SpanRecord)> = Vec::with_capacity(candidates.len());
+        let mut deduped_core_count = 0usize;
         for span in candidates {
             if is_blended && blended_covered_span_ids.contains(&span.span_id) {
+                deduped_core_count += 1;
                 continue;
             }
             let bm25 = lexical_map.get(&span.span_id).copied().unwrap_or(0.0);
@@ -1898,6 +1903,7 @@ impl MemoryStore {
                 escalated: false,
                 candidates_scanned: blended_t1_scanned + candidates_scanned,
                 candidates_pruned,
+                deduped_core_count,
                 latency_ms,
                 hits: merged,
             };
@@ -1930,6 +1936,7 @@ impl MemoryStore {
             escalated,
             candidates_scanned,
             candidates_pruned,
+            deduped_core_count: 0,
             latency_ms,
             hits,
         };
@@ -2210,7 +2217,17 @@ impl MemoryStore {
                     }
                 }
 
+                let max_calls_per_run: usize = std::env::var("RUMINEX_EXTRACTOR_MAX_CALLS_PER_RUN")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .filter(|&n| n >= 1)
+                    .unwrap_or(25);
+                let mut extractor_calls = 0usize;
+
                 for group in groups {
+                    if extractor_calls >= max_calls_per_run {
+                        break;
+                    }
                     let mut group_spans = Vec::new();
                     let mut group_queries = Vec::new();
                     let mut total_hits = 0u64;
@@ -2324,6 +2341,7 @@ impl MemoryStore {
                         .take(10)
                         .map(|(_, m)| (m.memory_id.clone(), m.title.clone(), m.text.clone()))
                         .collect();
+                    extractor_calls += 1;
                     let extracted_stmts = extractor.extract_statements(
                         &group_queries,
                         &texts,

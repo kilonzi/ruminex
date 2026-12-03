@@ -1,3 +1,5 @@
+pub mod mcp;
+
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
@@ -115,6 +117,13 @@ enum Commands {
         embedder_dim: Option<usize>,
         #[arg(long)]
         embedder_api_key: Option<String>,
+    },
+    /// Run a native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
+    Mcp {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long, default_value = "default")]
+        bucket: String,
     },
     /// Ingest a file or directory of files into a bucket
     Put {
@@ -540,6 +549,10 @@ fn execute(cli: Cli) -> Result<(), String> {
                     enable_ui: ui,
                 },
             )
+        }
+        Commands::Mcp { path, bucket } => {
+            let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
+            mcp::run_mcp_stdio(&store, &bucket)
         }
         Commands::Put {
             path,

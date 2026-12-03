@@ -231,3 +231,92 @@ fn cli_full_schema_rumination_lineage_and_replay_diff() {
     ]);
     assert!(del["deleted_version_id"].as_str().is_some());
 }
+
+#[test]
+fn mcp_stdio_protocol_end_to_end() {
+    use ruminex_cli::mcp::handle_mcp_message;
+    use ruminex_core::MemoryStore;
+    use serde_json::json;
+
+    let dir = TempDir::new().unwrap();
+    let store = MemoryStore::init(dir.path()).unwrap();
+
+    // 1. initialize
+    let init = handle_mcp_message(&store, "default", json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {}
+    }))
+    .unwrap();
+    assert_eq!(init["result"]["serverInfo"]["name"], "ruminex");
+
+    // Notification returns None
+    assert!(handle_mcp_message(&store, "default", json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/initialized"
+    })).is_none());
+
+    // 2. tools/list
+    let tools = handle_mcp_message(&store, "default", json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/list"
+    }))
+    .unwrap();
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
+
+    // 3. ruminex_ingest
+    let ing = handle_mcp_message(&store, "default", json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+            "name": "ruminex_ingest",
+            "arguments": {
+                "key": "docs/mcp.md",
+                "content": "# MCP Memory\n\nRuminex exposes native MCP tools over stdio for Claude Code and Cursor.",
+                "metadata": { "domain": "agents" }
+            }
+        }
+    }))
+    .unwrap();
+    assert_eq!(ing["result"]["isError"], false);
+
+    // 4. ruminex_recall (Blended default k=10) twice to heat up
+    for req_id in [4, 5] {
+        let rec = handle_mcp_message(&store, "default", json!({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": "tools/call",
+            "params": {
+                "name": "ruminex_recall",
+                "arguments": { "query": "MCP tools stdio Claude Code Cursor" }
+            }
+        }))
+        .unwrap();
+        assert_eq!(rec["result"]["isError"], false);
+        let text = rec["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("docs/mcp.md"));
+    }
+
+    // 5. ruminex_distill & ruminex_stats
+    let dist = handle_mcp_message(&store, "default", json!({
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "tools/call",
+        "params": { "name": "ruminex_distill", "arguments": { "min_core_hits": 2 } }
+    }))
+    .unwrap();
+    assert_eq!(dist["result"]["isError"], false);
+
+    let st = handle_mcp_message(&store, "default", json!({
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "tools/call",
+        "params": { "name": "ruminex_stats", "arguments": {} }
+    }))
+    .unwrap();
+    assert_eq!(st["result"]["isError"], false);
+    assert!(st["result"]["content"][0]["text"].as_str().unwrap().contains("tier1_active_count"));
+}

@@ -808,6 +808,8 @@ pub struct RecallResponse {
     pub escalated: bool,
     pub candidates_scanned: usize,
     pub candidates_pruned: usize,
+    #[serde(default)]
+    pub deduped_core_count: usize,
     pub latency_ms: f64,
     pub hits: Vec<RecallHit>,
 }
