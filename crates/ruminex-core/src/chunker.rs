@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use crate::extractor::{extract_rich_document, DocumentExtractResult, ExtractOptions};
+
 pub const DEFAULT_MAX_SPAN_BYTES: usize = 1200;
 pub const PREVIEW_MAX_CHARS: usize = 280;
 
@@ -10,9 +12,13 @@ pub struct ExtractedSpan {
     pub byte_end: usize,
     pub char_start: usize,
     pub char_end: usize,
+    pub page: Option<u32>,
     pub section: Option<String>,
     pub text: String,
     pub preview: String,
+    /// True when `text` was extracted from a binary/rich document container (PDF, DOCX, XLSX,
+    /// PPTX, EPUB, ZIP, Image) rather than sliced verbatim from UTF-8 file bytes.
+    pub is_extracted: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -20,6 +26,11 @@ pub enum ExtractOutcome {
     Spans {
         content_type: String,
         spans: Vec<ExtractedSpan>,
+    },
+    /// Intentionally skipped (non-document binary, image without Vision/OCR, empty archive).
+    Skipped {
+        content_type: String,
+        reason: String,
     },
     Unsupported {
         content_type: String,
@@ -72,21 +83,112 @@ pub fn detect_content_type(key: &str, data: &[u8]) -> (String, bool) {
 }
 
 pub fn extract_spans(key: &str, data: &[u8]) -> ExtractOutcome {
+    extract_spans_with_options(
+        key,
+        data,
+        &ExtractOptions {
+            extractor_cfg: None,
+            enable_vision_ocr: false,
+            extract_archives: true,
+        },
+    )
+}
+
+pub fn extract_spans_with_options(
+    key: &str,
+    data: &[u8],
+    opts: &ExtractOptions<'_>,
+) -> ExtractOutcome {
+    // 1. Try universal rich-document extractors (PDF, DOCX, PPTX, ODT, EPUB, XLSX/XLS/ODS,
+    //    RTF, EML, SRT/VTT, ZIP archives, Images via Vision LLM / tesseract).
+    match extract_rich_document(key, data, opts) {
+        DocumentExtractResult::Extracted {
+            content_type,
+            sections,
+        } => {
+            let mut spans = Vec::new();
+            let mut byte_cursor = 0usize;
+            let mut char_cursor = 0usize;
+
+            for sec in sections {
+                let raw_ranges = split_paragraphs(&sec.text, DEFAULT_MAX_SPAN_BYTES);
+                for (b_start, b_end, _) in raw_ranges {
+                    let slice = sec.text[b_start..b_end].trim();
+                    if slice.is_empty() {
+                        continue;
+                    }
+                    if !spans.is_empty() {
+                        // Match "\n\n" separator used by get_object_display_text
+                        byte_cursor += 2;
+                        char_cursor += 2;
+                    }
+                    let chunk_bytes = slice.len();
+                    let chunk_chars = slice.chars().count();
+                    spans.push(ExtractedSpan {
+                        ordinal: spans.len(),
+                        byte_start: byte_cursor,
+                        byte_end: byte_cursor + chunk_bytes,
+                        char_start: char_cursor,
+                        char_end: char_cursor + chunk_chars,
+                        page: sec.page,
+                        section: sec.label.clone(),
+                        preview: make_preview(slice),
+                        text: slice.to_string(),
+                        is_extracted: true,
+                    });
+                    byte_cursor += chunk_bytes;
+                    char_cursor += chunk_chars;
+                }
+            }
+
+            if spans.is_empty() {
+                return ExtractOutcome::Skipped {
+                    content_type,
+                    reason: "no extractable text content found".to_string(),
+                };
+            }
+            return ExtractOutcome::Spans {
+                content_type,
+                spans,
+            };
+        }
+        DocumentExtractResult::Skipped {
+            content_type,
+            reason,
+        } => {
+            return ExtractOutcome::Skipped {
+                content_type,
+                reason,
+            };
+        }
+        DocumentExtractResult::Failed {
+            content_type,
+            reason,
+        } => {
+            return ExtractOutcome::Unsupported {
+                content_type,
+                reason,
+            };
+        }
+        DocumentExtractResult::UseUtf8Text => {}
+    }
+
+    // 2. Standard UTF-8 text / markdown / code / JSON / CSV / HTML pipeline
     let (content_type, is_text_candidate) = detect_content_type(key, data);
     if !is_text_candidate {
-        return ExtractOutcome::Unsupported {
+        return ExtractOutcome::Skipped {
             content_type,
-            reason: "binary or unsupported format for text span extraction".to_string(),
+            reason: "binary or non-UTF-8 file skipped".to_string(),
         };
     }
     if data.contains(&0) {
-        return ExtractOutcome::Unsupported {
+        return ExtractOutcome::Skipped {
             content_type: "application/octet-stream".to_string(),
             reason: "binary NUL byte detected in payload".to_string(),
         };
     }
     let Ok(text) = std::str::from_utf8(data) else {
-        return ExtractOutcome::Unsupported {
+        return ExtractOutcome::Skipped {
             content_type: "application/octet-stream".to_string(),
             reason: "payload is not valid UTF-8".to_string(),
         };
@@ -131,9 +233,11 @@ pub fn extract_spans(key: &str, data: &[u8]) -> ExtractOutcome {
             byte_end: b_end,
             char_start: c_start,
             char_end: c_end,
+            page: None,
             section,
             preview: make_preview(slice),
             text: slice.to_string(),
+            is_extracted: false,
         });
     }
 

@@ -3,6 +3,7 @@ pub mod catalog;
 pub mod chunker;
 pub mod embedder;
 pub mod error;
+pub mod extractor;
 pub mod lexical;
 pub mod ruminate;
 pub mod schema;

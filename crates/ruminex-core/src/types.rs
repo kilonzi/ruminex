@@ -283,6 +283,8 @@ pub struct SpanRecord {
     pub vector_slot: Option<u64>,
     pub ingested_epoch: u64,
     pub superseded_epoch: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extracted_text: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1599,6 +1601,7 @@ pub enum JobStatus {
 pub enum JobItemStatus {
     Succeeded,
     Unchanged,
+    Skipped,
     Deleted,
     Failed,
 }
@@ -1641,6 +1644,8 @@ pub struct JobRecord {
     #[serde(default)]
     pub unchanged_count: usize,
     #[serde(default)]
+    pub skipped_count: usize,
+    #[serde(default)]
     pub deleted_count: usize,
     #[serde(default)]
     pub failed_count: usize,
@@ -1678,9 +1683,15 @@ pub struct IngestSourceRequest {
     pub metadata: Metadata,
     #[serde(default = "default_true_val")]
     pub index_now: bool,
-    /// Optional max file size in bytes (default 10 MB).
+    /// Optional max file size in bytes (default 25 MB).
     #[serde(default)]
     pub max_file_bytes: Option<u64>,
+    /// Extract readable text/docs inside `.zip` archives (default true).
+    #[serde(default = "default_true_val")]
+    pub extract_archives: bool,
+    /// Use configured Vision LLM or local `tesseract` OCR on images (default true).
+    #[serde(default = "default_true_val")]
+    pub enable_vision_ocr: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -1700,6 +1711,10 @@ pub struct DataSourceRecord {
     pub keep_in_place: bool,
     #[serde(default)]
     pub watch_enabled: bool,
+    #[serde(default = "default_true_val")]
+    pub extract_archives: bool,
+    #[serde(default = "default_true_val")]
+    pub enable_vision_ocr: bool,
     #[serde(default)]
     pub include_globs: Vec<String>,
     #[serde(default)]
@@ -1734,6 +1749,10 @@ pub struct CreateDataSourceRequest {
     pub keep_in_place: bool,
     #[serde(default)]
     pub watch_enabled: bool,
+    #[serde(default = "default_true_val")]
+    pub extract_archives: bool,
+    #[serde(default = "default_true_val")]
+    pub enable_vision_ocr: bool,
     #[serde(default)]
     pub include_globs: Vec<String>,
     #[serde(default)]
@@ -1752,6 +1771,10 @@ pub struct UpdateDataSourceRequest {
     pub watch_enabled: Option<bool>,
     #[serde(default)]
     pub keep_in_place: Option<bool>,
+    #[serde(default)]
+    pub extract_archives: Option<bool>,
+    #[serde(default)]
+    pub enable_vision_ocr: Option<bool>,
     #[serde(default)]
     pub include_globs: Option<Vec<String>>,
     #[serde(default)]

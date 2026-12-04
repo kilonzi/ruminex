@@ -13,7 +13,8 @@ use crate::cas::{
     chunk_bytes, CasPackStore, ChunkLocation, RecoverySummary, DEFAULT_MAX_SEGMENT_BYTES,
 };
 use crate::catalog::{decode_hex_hash, hex_encode, Catalog};
-use crate::chunker::{extract_spans, ExtractOutcome};
+use crate::chunker::{extract_spans_with_options, ExtractOutcome};
+use crate::extractor::ExtractOptions;
 use crate::embedder::{
     cosine_similarity, l2_normalize, tokenize, Embedder, EmbedderInfo, LocalDeterministicEmbedder,
     DEFAULT_EMBEDDING_DIM,
@@ -366,6 +367,32 @@ impl MemoryStore {
         storage_mode: StorageMode,
         source_id: Option<String>,
     ) -> Result<ObjectVersion> {
+        self.put_object_internal(
+            bucket,
+            key,
+            data,
+            metadata,
+            index_now,
+            source_uri,
+            storage_mode,
+            source_id,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn put_object_internal(
+        &self,
+        bucket: &str,
+        key: &str,
+        data: &[u8],
+        metadata: Metadata,
+        index_now: bool,
+        source_uri: Option<String>,
+        storage_mode: StorageMode,
+        source_id: Option<String>,
+        pre_extracted: Option<ExtractOutcome>,
+    ) -> Result<ObjectVersion> {
         validate_bucket(bucket)?;
         validate_key(key)?;
 
@@ -462,6 +489,7 @@ impl MemoryStore {
                 &version_id,
                 Some(data),
                 prev_version_id.as_deref(),
+                pre_extracted,
             )?;
             let updated = self.catalog.get_version_record(bucket, key, &version_id)?;
             Ok(ObjectVersion::from(&updated))
@@ -493,7 +521,13 @@ impl MemoryStore {
         } else {
             StorageMode::Cas
         };
-        let max_bytes = req.max_file_bytes.unwrap_or(10 * 1024 * 1024);
+        let max_bytes = req.max_file_bytes.unwrap_or(25 * 1024 * 1024);
+        let eff_ext_cfg = self.effective_extractor_config().ok().map(|(c, _)| c);
+        let extract_opts = ExtractOptions {
+            extractor_cfg: eff_ext_cfg.as_ref(),
+            enable_vision_ocr: req.enable_vision_ocr,
+            extract_archives: req.extract_archives,
+        };
 
         let entries = if !req.selected_paths.is_empty() && connector.scheme() == "file" {
             let base_dir = crate::storage::uri_to_local_path(&req.source_uri).ok();
@@ -546,6 +580,7 @@ impl MemoryStore {
                         total_items: 0,
                         succeeded_count: 0,
                         unchanged_count: 0,
+                        skipped_count: 0,
                         deleted_count: 0,
                         failed_count: 1,
                         chunks_created: 0,
@@ -563,6 +598,7 @@ impl MemoryStore {
         let mut seen_keys: HashSet<String> = HashSet::with_capacity(entries.len());
         let mut succeeded_count = 0usize;
         let mut unchanged_count = 0usize;
+        let mut skipped_count = 0usize;
         let mut deleted_count = 0usize;
         let mut failed_count = 0usize;
         let mut chunks_created = 0usize;
@@ -631,18 +667,47 @@ impl MemoryStore {
                 }
             }
 
-            // Reject non-UTF-8 binary files cleanly with a per-document failure reason
-            if std::str::from_utf8(&data).is_err() {
-                failed_count += 1;
-                items.push(JobItemOutcome {
-                    key: entry.key,
-                    source_uri: Some(entry.source_uri),
-                    status: JobItemStatus::Failed,
-                    chunks_created: 0,
-                    byte_len: data.len() as u64,
-                    error: Some("binary or non-UTF-8 file skipped".to_string()),
-                });
-                continue;
+            // Universal document extraction (PDF, DOCX, PPTX, ODT, EPUB, XLSX/XLS/ODS, RTF,
+            // EML, SRT/VTT, ZIP archives, Images via Vision/OCR, plus all UTF-8 text & code)
+            let outcome = extract_spans_with_options(&entry.key, &data, &extract_opts);
+            match &outcome {
+                ExtractOutcome::Skipped { reason, .. } => {
+                    skipped_count += 1;
+                    items.push(JobItemOutcome {
+                        key: entry.key,
+                        source_uri: Some(entry.source_uri),
+                        status: JobItemStatus::Skipped,
+                        chunks_created: 0,
+                        byte_len: data.len() as u64,
+                        error: Some(reason.clone()),
+                    });
+                    continue;
+                }
+                ExtractOutcome::Unsupported { reason, .. } => {
+                    failed_count += 1;
+                    items.push(JobItemOutcome {
+                        key: entry.key,
+                        source_uri: Some(entry.source_uri),
+                        status: JobItemStatus::Failed,
+                        chunks_created: 0,
+                        byte_len: data.len() as u64,
+                        error: Some(reason.clone()),
+                    });
+                    continue;
+                }
+                ExtractOutcome::Spans { spans, .. } if spans.is_empty() => {
+                    skipped_count += 1;
+                    items.push(JobItemOutcome {
+                        key: entry.key,
+                        source_uri: Some(entry.source_uri),
+                        status: JobItemStatus::Skipped,
+                        chunks_created: 0,
+                        byte_len: data.len() as u64,
+                        error: Some("no extractable text content".to_string()),
+                    });
+                    continue;
+                }
+                ExtractOutcome::Spans { .. } => {}
             }
 
             let mut meta = req.metadata.clone();
@@ -652,7 +717,7 @@ impl MemoryStore {
                 meta.entry("_source_id".to_string()).or_insert_with(|| sid.clone());
             }
 
-            match self.put_object_with_source_id(
+            match self.put_object_internal(
                 &req.bucket,
                 &entry.key,
                 &data,
@@ -661,6 +726,7 @@ impl MemoryStore {
                 Some(entry.source_uri.clone()),
                 storage_mode,
                 req.source_id.clone(),
+                Some(outcome),
             ) {
                 Ok(ver) => {
                     if ver.index_status == IndexStatus::Unsupported || ver.index_status == IndexStatus::Failed {
@@ -744,23 +810,26 @@ impl MemoryStore {
         let total_items = items.len();
         let status = if failed_count == 0 {
             JobStatus::Succeeded
-        } else if succeeded_count > 0 || unchanged_count > 0 || deleted_count > 0 {
+        } else if succeeded_count > 0 || unchanged_count > 0 || deleted_count > 0 || skipped_count > 0 {
             JobStatus::Partial
         } else {
             JobStatus::Failed
         };
         let duration_ms = timer.elapsed().as_secs_f64() * 1000.0;
-        let summary = if deleted_count > 0 {
-            format!(
-                "{} ok · {} unchanged · {} deleted · {} failed ({} chunks)",
-                succeeded_count, unchanged_count, deleted_count, failed_count, chunks_created
-            )
-        } else {
-            format!(
-                "{} ok · {} unchanged · {} failed ({} chunks)",
-                succeeded_count, unchanged_count, failed_count, chunks_created
-            )
-        };
+        let mut parts = vec![format!("{succeeded_count} ok")];
+        if unchanged_count > 0 {
+            parts.push(format!("{unchanged_count} unchanged"));
+        }
+        if skipped_count > 0 {
+            parts.push(format!("{skipped_count} skipped"));
+        }
+        if deleted_count > 0 {
+            parts.push(format!("{deleted_count} deleted"));
+        }
+        if failed_count > 0 {
+            parts.push(format!("{failed_count} failed"));
+        }
+        let summary = format!("{} ({} chunks)", parts.join(" · "), chunks_created);
 
         let job = JobRecord {
             job_id: job_id.clone(),
@@ -776,6 +845,7 @@ impl MemoryStore {
             total_items,
             succeeded_count,
             unchanged_count,
+            skipped_count,
             deleted_count,
             failed_count,
             chunks_created,
@@ -847,6 +917,8 @@ impl MemoryStore {
             selected_paths: req.selected_paths,
             keep_in_place: req.keep_in_place,
             watch_enabled: req.watch_enabled,
+            extract_archives: req.extract_archives,
+            enable_vision_ocr: req.enable_vision_ocr,
             include_globs: req.include_globs,
             exclude_globs: req.exclude_globs,
             metadata: req.metadata,
@@ -902,6 +974,12 @@ impl MemoryStore {
         if let Some(keep) = req.keep_in_place {
             ds.keep_in_place = keep;
         }
+        if let Some(ext_arc) = req.extract_archives {
+            ds.extract_archives = ext_arc;
+        }
+        if let Some(vis) = req.enable_vision_ocr {
+            ds.enable_vision_ocr = vis;
+        }
         if let Some(inc) = req.include_globs {
             ds.include_globs = inc;
         }
@@ -933,6 +1011,8 @@ impl MemoryStore {
             metadata: ds.metadata,
             index_now: true,
             max_file_bytes: None,
+            extract_archives: ds.extract_archives,
+            enable_vision_ocr: ds.enable_vision_ocr,
         })
     }
 
@@ -989,7 +1069,7 @@ impl MemoryStore {
         let pending = self.catalog.list_pending_versions(bucket)?;
         let mut count = 0usize;
         for (b, k, vid) in pending {
-            self.index_version_locked(&b, &k, &vid, None, None)?;
+            self.index_version_locked(&b, &k, &vid, None, None, None)?;
             count += 1;
         }
         Ok(count)
@@ -1050,6 +1130,13 @@ impl MemoryStore {
     }
 
     pub fn hydrate_source_ref(&self, source_ref: &SourceRef) -> Result<String> {
+        // Fast path for rich/binary documents (PDF, DOCX, XLSX, PPTX, EPUB, ZIP, Image):
+        // return the stored extracted chunk text directly while keeping the original file in place.
+        if let Ok(Some(span)) = self.catalog.get_span(&source_ref.bucket, &source_ref.span_id) {
+            if let Some(txt) = span.extracted_text {
+                return Ok(txt);
+            }
+        }
         let (_, bytes) = self.get_object(
             &source_ref.bucket,
             &source_ref.key,
@@ -1066,6 +1153,42 @@ impl MemoryStore {
         let slice = &bytes[source_ref.byte_start..source_ref.byte_end];
         String::from_utf8(slice.to_vec())
             .map_err(|e| RuminexError::CorruptData(format!("hydrated span invalid utf8: {e}")))
+    }
+
+    /// Returns `(ObjectVersion, display_text, is_extracted, drifted)` for UI/API viewers.
+    /// For UTF-8 text files, returns the verbatim file bytes as UTF-8.
+    /// For binary-container documents (PDF, DOCX, XLSX, PPTX, EPUB, ZIP, Image), returns the
+    /// reconstructed extracted text aligned to `SpanRecord.source_ref.byte_start..byte_end`
+    /// while still checking the live on-disk BLAKE3 hash for drift!
+    pub fn get_object_display_text(
+        &self,
+        bucket: &str,
+        key: &str,
+        version_id: Option<&str>,
+    ) -> Result<(ObjectVersion, String, bool, bool)> {
+        validate_bucket(bucket)?;
+        validate_key(key)?;
+        let vid = self.catalog.resolve_version_id(bucket, key, version_id)?;
+        let rec = self.catalog.get_version_record(bucket, key, &vid)?;
+        let raw = self.read_object_bytes(&rec)?;
+        let drifted = rec.storage_mode == StorageMode::Reference
+            && blake3::hash(&raw).to_hex().as_str() != rec.content_hash.as_str();
+        let ver = ObjectVersion::from(&rec);
+
+        let spans = self.catalog.get_version_spans(bucket, key, &vid).unwrap_or_default();
+        if spans.iter().any(|s| s.extracted_text.is_some()) {
+            let mut ordered = spans;
+            ordered.sort_by_key(|s| s.ordinal);
+            let joined = ordered
+                .iter()
+                .filter_map(|s| s.extracted_text.as_deref())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            return Ok((ver, joined, true, drifted));
+        }
+
+        let text = String::from_utf8_lossy(&raw).into_owned();
+        Ok((ver, text, false, drifted))
     }
 
     // -----------------------------------------------------------------------
@@ -1538,6 +1661,7 @@ impl MemoryStore {
                     total_items: rec.core_evaluated,
                     succeeded_count: rec.promoted_count,
                     unchanged_count: rec.shed_count,
+                    skipped_count: 0,
                     deleted_count: 0,
                     failed_count: 0,
                     chunks_created: rec.edges_linked,
@@ -1605,6 +1729,7 @@ impl MemoryStore {
                             total_items: all_items.len(),
                             succeeded_count: total_ok,
                             unchanged_count: total_unch,
+                            skipped_count: 0,
                             deleted_count: total_del,
                             failed_count: total_fail,
                             chunks_created: total_chunks,
@@ -1750,6 +1875,7 @@ impl MemoryStore {
             total_items: record.core_evaluated,
             succeeded_count: record.promoted_count,
             unchanged_count: record.shed_count,
+            skipped_count: 0,
             deleted_count: 0,
             failed_count: 0,
             chunks_created: record.edges_linked,
@@ -1949,16 +2075,25 @@ impl MemoryStore {
                 "span {span_id} not found in {bucket}/{key}@{version_id}"
             )));
         };
-        let (_, raw_bytes) = self.get_object(bucket, key, Some(version_id))?;
+        let any_extracted = all_spans.iter().any(|s| s.extracted_text.is_some());
+        let raw_bytes = if any_extracted {
+            Vec::new()
+        } else {
+            self.get_object(bucket, key, Some(version_id))?.1
+        };
 
         let lo = pos.saturating_sub(before);
         let hi = (pos + after + 1).min(all_spans.len());
         let mut items = Vec::with_capacity(hi - lo);
         for (i, sp) in all_spans[lo..hi].iter().enumerate() {
-            let slice = raw_bytes
-                .get(sp.source_ref.byte_start..sp.source_ref.byte_end)
-                .unwrap_or(&[]);
-            let text = String::from_utf8_lossy(slice).into_owned();
+            let text = if let Some(ref ext) = sp.extracted_text {
+                ext.clone()
+            } else {
+                let slice = raw_bytes
+                    .get(sp.source_ref.byte_start..sp.source_ref.byte_end)
+                    .unwrap_or(&[]);
+                String::from_utf8_lossy(slice).into_owned()
+            };
             items.push(ExpandedSpanItem {
                 span: sp.clone(),
                 text,
@@ -2810,31 +2945,35 @@ impl MemoryStore {
         let edge_neighbors = self.build_related_index(&options.bucket)?;
         for (score, bm25, vec_sim, span) in scored {
             let (text, evidence) = if options.hydrate_evidence {
-                let cache_key = (
-                    span.source_ref.key.clone(),
-                    span.source_ref.version_id.clone(),
-                );
-                if !obj_cache.contains_key(&cache_key) {
-                    let (_, bytes) = self.get_object(
-                        &span.source_ref.bucket,
-                        &span.source_ref.key,
-                        Some(&span.source_ref.version_id),
-                    )?;
-                    obj_cache.insert(cache_key.clone(), bytes);
-                }
-                let raw = &obj_cache[&cache_key];
-                let slice = raw
-                    .get(span.source_ref.byte_start..span.source_ref.byte_end)
-                    .ok_or_else(|| {
-                        RuminexError::CorruptData(format!(
-                            "span {} offsets {}..{} out of bounds",
-                            span.span_id, span.source_ref.byte_start, span.source_ref.byte_end
-                        ))
+                if let Some(ref ext) = span.extracted_text {
+                    (ext.clone(), Some(ext.clone()))
+                } else {
+                    let cache_key = (
+                        span.source_ref.key.clone(),
+                        span.source_ref.version_id.clone(),
+                    );
+                    if !obj_cache.contains_key(&cache_key) {
+                        let (_, bytes) = self.get_object(
+                            &span.source_ref.bucket,
+                            &span.source_ref.key,
+                            Some(&span.source_ref.version_id),
+                        )?;
+                        obj_cache.insert(cache_key.clone(), bytes);
+                    }
+                    let raw = &obj_cache[&cache_key];
+                    let slice = raw
+                        .get(span.source_ref.byte_start..span.source_ref.byte_end)
+                        .ok_or_else(|| {
+                            RuminexError::CorruptData(format!(
+                                "span {} offsets {}..{} out of bounds",
+                                span.span_id, span.source_ref.byte_start, span.source_ref.byte_end
+                            ))
+                        })?;
+                    let full = String::from_utf8(slice.to_vec()).map_err(|e| {
+                        RuminexError::CorruptData(format!("span {} invalid utf8: {e}", span.span_id))
                     })?;
-                let full = String::from_utf8(slice.to_vec()).map_err(|e| {
-                    RuminexError::CorruptData(format!("span {} invalid utf8: {e}", span.span_id))
-                })?;
-                (full.clone(), Some(full))
+                    (full.clone(), Some(full))
+                }
             } else {
                 (span.preview.clone(), None)
             };
@@ -3090,16 +3229,26 @@ impl MemoryStore {
                 let spans = self
                     .catalog
                     .get_version_spans(&opts.bucket, &key, &version_id)?;
-                let (_, raw_bytes) =
-                    self.get_object(&opts.bucket, &key, Some(&version_id))?;
+                let any_extracted = spans.iter().any(|s| s.extracted_text.is_some());
+                let raw_bytes = if any_extracted {
+                    Vec::new()
+                } else {
+                    self.get_object(&opts.bucket, &key, Some(&version_id))?.1
+                };
 
                 let mut projected_for_ver = Vec::with_capacity(spans.len());
                 for sp in spans {
-                    let slice = raw_bytes
-                        .get(sp.source_ref.byte_start..sp.source_ref.byte_end)
-                        .unwrap_or(&[]);
-                    let text = String::from_utf8_lossy(slice);
-                    let (fields, valid, validation_errors) = project_span_text(&text, &schema);
+                    let text_owned;
+                    let text: &str = if let Some(ref ext) = sp.extracted_text {
+                        ext.as_str()
+                    } else {
+                        let slice = raw_bytes
+                            .get(sp.source_ref.byte_start..sp.source_ref.byte_end)
+                            .unwrap_or(&[]);
+                        text_owned = String::from_utf8_lossy(slice).into_owned();
+                        text_owned.as_str()
+                    };
+                    let (fields, valid, validation_errors) = project_span_text(text, &schema);
                     projected_for_ver.push(ProjectedRow {
                         key: key.clone(),
                         version_id: version_id.clone(),
@@ -4351,6 +4500,7 @@ impl MemoryStore {
             total_items: report.chunks_verified + report.manifests_verified,
             succeeded_count: report.chunks_verified,
             unchanged_count: report.manifests_verified,
+            skipped_count: 0,
             deleted_count: 0,
             failed_count: report.errors.len(),
             chunks_created: 0,
@@ -4405,6 +4555,7 @@ impl MemoryStore {
             total_items: report.live_chunks,
             succeeded_count: report.live_chunks,
             unchanged_count: report.pack_segments,
+            skipped_count: 0,
             deleted_count: 0,
             failed_count: verify.errors.len(),
             chunks_created: 0,
@@ -4728,19 +4879,32 @@ impl MemoryStore {
         version_id: &str,
         preloaded_data: Option<&[u8]>,
         superseded_version_id: Option<&str>,
+        pre_extracted: Option<ExtractOutcome>,
     ) -> Result<()> {
         let rec = self.catalog.get_version_record(bucket, key, version_id)?;
-        let owned_data;
-        let data: &[u8] = match preloaded_data {
-            Some(d) => d,
+        let outcome = match pre_extracted {
+            Some(o) => o,
             None => {
-                owned_data = self.read_object_bytes(&rec)?;
-                &owned_data
+                let owned_data;
+                let data: &[u8] = match preloaded_data {
+                    Some(d) => d,
+                    None => {
+                        owned_data = self.read_object_bytes(&rec)?;
+                        &owned_data
+                    }
+                };
+                let eff_cfg = self.effective_extractor_config().ok().map(|(c, _)| c);
+                let opts = ExtractOptions {
+                    extractor_cfg: eff_cfg.as_ref(),
+                    enable_vision_ocr: true,
+                    extract_archives: true,
+                };
+                extract_spans_with_options(key, data, &opts)
             }
         };
 
-        match extract_spans(key, data) {
-            ExtractOutcome::Unsupported { reason, .. } => {
+        match outcome {
+            ExtractOutcome::Unsupported { reason, .. } | ExtractOutcome::Skipped { reason, .. } => {
                 self.catalog.mark_index_status(
                     bucket,
                     key,
@@ -4772,8 +4936,8 @@ impl MemoryStore {
                             "sp_{}",
                             &blake3::hash(
                                 format!(
-                                    "{bucket}\0{key}\0{version_id}\0{}\0{}",
-                                    ext.byte_start, ext.byte_end
+                                    "{bucket}\0{key}\0{version_id}\0{}\0{}\0{}",
+                                    ext.ordinal, ext.byte_start, ext.byte_end
                                 )
                                 .as_bytes()
                             )
@@ -4783,6 +4947,9 @@ impl MemoryStore {
                         let mut span_meta = rec.metadata.clone();
                         if let Some(ref sec) = ext.section {
                             span_meta.insert("_section".to_string(), sec.clone());
+                        }
+                        if let Some(pg) = ext.page {
+                            span_meta.insert("_page".to_string(), pg.to_string());
                         }
                         let record = SpanRecord {
                             span_id: span_id.clone(),
@@ -4796,7 +4963,7 @@ impl MemoryStore {
                                 byte_end: ext.byte_end,
                                 char_start: ext.char_start,
                                 char_end: ext.char_end,
-                                page: None,
+                                page: ext.page,
                                 time_start_ms: None,
                                 time_end_ms: None,
                             },
@@ -4807,6 +4974,11 @@ impl MemoryStore {
                             vector_slot: Some(slot),
                             ingested_epoch: rec.ingested_epoch,
                             superseded_epoch: None,
+                            extracted_text: if ext.is_extracted {
+                                Some(ext.text.clone())
+                            } else {
+                                None
+                            },
                         };
                         lexical_batch.push((record.clone(), ext.text));
                         records.push(record);

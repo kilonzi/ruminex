@@ -711,6 +711,8 @@ fn execute(cli: Cli) -> Result<(), String> {
                     metadata: std::collections::BTreeMap::new(),
                     index_now: true,
                     max_file_bytes: None,
+                    extract_archives: true,
+                    enable_vision_ocr: true,
                 })
                 .map_err(|e| e.to_string())?;
             if json {

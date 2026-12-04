@@ -949,6 +949,7 @@ struct ObjectQueryParams {
     meta: Option<bool>,
     versions: Option<bool>,
     spans: Option<bool>,
+    extracted: Option<bool>,
 }
 
 async fn handle_get_object_or_subresource(
@@ -985,6 +986,59 @@ async fn handle_get_object_or_subresource(
                 .map(|(v, _)| v)
         })
         .await;
+    }
+
+    if q.extracted.unwrap_or(false) {
+        let ver = q.version;
+        return match tokio::task::spawn_blocking(move || {
+            store.get_object_display_text(&bucket, &key, ver.as_deref())
+        })
+        .await
+        {
+            Ok(Ok((obj_ver, text, is_extracted, drifted))) => {
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("text/plain; charset=utf-8"),
+                );
+                if let Ok(v) = HeaderValue::from_str(&obj_ver.version_id) {
+                    headers.insert("x-ruminex-version-id", v);
+                }
+                if let Ok(v) = HeaderValue::from_str(&obj_ver.content_hash) {
+                    headers.insert("x-ruminex-content-hash", v);
+                }
+                let mode_str = match obj_ver.storage_mode {
+                    StorageMode::Reference => "reference",
+                    StorageMode::Cas => "cas",
+                };
+                headers.insert("x-ruminex-storage-mode", HeaderValue::from_static(mode_str));
+                headers.insert(
+                    "x-ruminex-extracted",
+                    HeaderValue::from_static(if is_extracted { "true" } else { "false" }),
+                );
+                headers.insert(
+                    "x-ruminex-drift",
+                    HeaderValue::from_static(if drifted { "true" } else { "false" }),
+                );
+                if let Some(ref suri) = obj_ver.source_uri {
+                    if let Ok(v) = HeaderValue::from_str(suri) {
+                        headers.insert("x-ruminex-source-uri", v);
+                    }
+                }
+                if let Some(ref sid) = obj_ver.source_id {
+                    if let Ok(v) = HeaderValue::from_str(sid) {
+                        headers.insert("x-ruminex-source-id", v);
+                    }
+                }
+                headers.insert(
+                    header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                    HeaderValue::from_static("x-ruminex-version-id,x-ruminex-content-hash,x-ruminex-storage-mode,x-ruminex-extracted,x-ruminex-drift,x-ruminex-source-uri,x-ruminex-source-id"),
+                );
+                (StatusCode::OK, headers, text.into_bytes()).into_response()
+            }
+            Ok(Err(e)) => map_core_err(e),
+            Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        };
     }
 
     let ver = q.version;

@@ -1887,25 +1887,30 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: Add Data Source (Folder / Multi-File Picker / Cloud URI) ==================== -->
+  <!-- ==================== MODAL: Add Data Source (Local | Cloud | Paste) ==================== -->
   <div class="modal-bg" id="modal-ingest">
     <div class="modal wide">
       <div class="modal-head">
         <h3>Add Data Source</h3>
         <button class="pill" data-close="modal-ingest">Close</button>
       </div>
-      <div class="seg" id="ing-mode-seg" style="margin-bottom:14px;">
-        <button class="active" data-im="folder">Folder / Files / Cloud URI</button>
-        <button data-im="note">Quick Note</button>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+        <div class="seg" id="ing-mode-seg">
+          <button class="active" data-im="local">Local</button>
+          <button data-im="cloud">Cloud</button>
+          <button data-im="paste">Paste / Upload</button>
+        </div>
+        <span class="mono muted" style="font-size:10.5px;">PDF · DOCX · PPTX · XLSX · EPUB · ODT · RTF · EML · ZIP · MD · Code · Images</span>
       </div>
 
-      <div id="ing-folder-pane">
+      <!-- TAB 1: LOCAL FOLDER & MULTI-FILE PICKER -->
+      <div id="ing-local-pane">
         <div class="fs-browser">
           <div class="fs-bar">
             <button class="pill" id="fs-up-btn" type="button" title="Parent folder">↑ Up</button>
             <button class="pill" id="fs-cwd-btn" type="button" title="Workspace folder">Workspace</button>
             <button class="pill" id="fs-home-btn" type="button" title="Home folder">Home</button>
-            <input id="ing-source-uri" type="text" placeholder="/path/to/docs, s3://bucket/prefix, gs://..." style="flex:1; min-width:200px;" />
+            <input id="ing-source-uri" type="text" placeholder="/path/to/folder" style="flex:1; min-width:200px;" />
             <button class="pill" id="fs-go-btn" type="button">Browse</button>
           </div>
           <div class="fs-list" id="fs-list">
@@ -1918,35 +1923,81 @@
         </div>
 
         <div class="form-row">
-          <div class="field"><label>Source Name (optional)</label><input id="ing-source-name" type="text" placeholder="Engineering Runbooks" /></div>
-          <div class="field"><label>Include Globs (optional)</label><input id="ing-globs" type="text" placeholder="**/*.md, **/*.txt, **/*.py" /></div>
+          <div class="field"><label>Source Name (optional)</label><input id="ing-source-name" type="text" placeholder="Engineering Docs" /></div>
+          <div class="field"><label>Include Globs (optional)</label><input id="ing-globs" type="text" placeholder="**/*.pdf, **/*.docx, **/*.md" /></div>
         </div>
         <div class="field" style="margin-bottom:10px;">
           <label>Metadata (optional)</label>
           <input id="ing-folder-meta" type="text" placeholder="domain=docs, team=eng" />
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px; margin:8px 0 12px; flex-wrap:wrap;">
-          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+        <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 14px; margin:8px 0 12px;">
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
             <input type="checkbox" id="ing-keep-in-place" checked /> Keep files in place (no copy)
           </label>
-          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
             <input type="checkbox" id="ing-watch-enabled" checked /> Watch for live changes &amp; deletes
+          </label>
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
+            <input type="checkbox" id="ing-extract-archives" checked /> Extract docs inside .zip archives
+          </label>
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
+            <input type="checkbox" id="ing-vision-ocr" checked /> Vision / OCR for images
           </label>
         </div>
       </div>
 
-      <div id="ing-note-pane" style="display:none;">
+      <!-- TAB 2: CLOUD STORAGE (S3 / GCS / AZURE) -->
+      <div id="ing-cloud-pane" style="display:none;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
+          <button class="pill" type="button" data-cloud-prefix="s3://">Amazon S3 (s3://)</button>
+          <button class="pill" type="button" data-cloud-prefix="gs://">Google Cloud (gs://)</button>
+          <button class="pill" type="button" data-cloud-prefix="az://">Azure Blob (az://)</button>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Cloud Storage URI</label>
+          <input id="ing-cloud-uri" type="text" placeholder="s3://my-bucket/docs/, gs://my-bucket/kb/, az://container/prefix/" />
+        </div>
         <div class="form-row">
-          <div class="field"><label>Key</label><input id="ing-key" type="text" placeholder="docs/note.md" /></div>
+          <div class="field"><label>Source Name (optional)</label><input id="ing-cloud-name" type="text" placeholder="Prod S3 Runbooks" /></div>
+          <div class="field"><label>Include Globs (optional)</label><input id="ing-cloud-globs" type="text" placeholder="**/*.pdf, **/*.md" /></div>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Metadata (optional)</label>
+          <input id="ing-cloud-meta" type="text" placeholder="source=s3, env=prod" />
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 14px; margin:8px 0 10px;">
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
+            <input type="checkbox" id="ing-cloud-keep" checked /> Keep files in place (reference URI)
+          </label>
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
+            <input type="checkbox" id="ing-cloud-archives" checked /> Extract docs inside .zip archives
+          </label>
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
+            <input type="checkbox" id="ing-cloud-vision" checked /> Vision / OCR for images
+          </label>
+        </div>
+        <div class="mono muted" style="font-size:11px; margin-bottom:10px;">
+          Uses standard cloud credentials from environment (<span style="color:var(--ink-2);">AWS_*</span>, <span style="color:var(--ink-2);">GOOGLE_APPLICATION_CREDENTIALS</span>, <span style="color:var(--ink-2);">AZURE_STORAGE_*</span>). Set periodic syncs in <strong>Settings → Schedules</strong>.
+        </div>
+      </div>
+
+      <!-- TAB 3: PASTE TEXT OR UPLOAD SINGLE DOCUMENT (PDF / DOCX / XLSX / MD / TXT) -->
+      <div id="ing-paste-pane" style="display:none;">
+        <div class="form-row">
+          <div class="field"><label>Document Key</label><input id="ing-key" type="text" placeholder="docs/note.md or invoice.pdf" /></div>
           <div class="field"><label>Metadata</label><input id="ing-meta" type="text" placeholder="domain=ops" /></div>
         </div>
-        <div class="field" style="margin-bottom:12px;">
-          <label>Content</label>
-          <textarea id="ing-text" rows="5" placeholder="Markdown, JSON, or text…"></textarea>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Upload a File (PDF, DOCX, XLSX, PPTX, EPUB, TXT, MD, Image…)</label>
+          <input id="ing-file" type="file" style="font-size:12px; padding:6px; border:1px dashed var(--border); border-radius:8px; background:var(--canvas);" />
+          <div class="mono muted" id="ing-file-info" style="font-size:11px; margin-top:4px;"></div>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-          <input id="ing-file" type="file" style="font-size:12px; padding:2px; border:none;" />
-          <label class="mono muted-2"><input type="checkbox" id="ing-index-now" checked /> index</label>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Or Paste Text / Markdown</label>
+          <textarea id="ing-text" rows="5" placeholder="Paste Markdown, JSON, CSV, or plain text…"></textarea>
+        </div>
+        <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-bottom:8px;">
+          <label class="mono muted-2"><input type="checkbox" id="ing-index-now" checked /> index immediately</label>
         </div>
       </div>
 
@@ -2099,7 +2150,8 @@
       selectedJobId: null,
       jobsFilter: 'all',
       jobItemFilter: 'all',
-      ingestMode: 'folder',
+      ingestMode: 'local',
+      pasteFileBase64: null,
       epochs: [],
       graph: null,
       memories: [],
@@ -2350,11 +2402,16 @@
 
     function openIngestModal() {
       $('ing-status').textContent = '';
-      $('ing-source-name').value = '';
+      if ($('ing-source-name')) $('ing-source-name').value = '';
+      if ($('ing-cloud-name')) $('ing-cloud-name').value = '';
+      if ($('ing-file-info')) $('ing-file-info').textContent = '';
+      state.pasteFileBase64 = null;
       state.fsSelectedPaths = [];
       $('modal-ingest').classList.add('open');
-      if (state.ingestMode === 'folder') {
+      if (state.ingestMode === 'local') {
         loadFsBrowser(state.fsPath || '');
+      } else if (state.ingestMode === 'cloud') {
+        setTimeout(() => { if ($('ing-cloud-uri')) $('ing-cloud-uri').focus(); }, 40);
       } else {
         setTimeout(() => { if ($('ing-key')) $('ing-key').focus(); }, 40);
       }
@@ -3032,8 +3089,8 @@
       try {
         if (state.searchInspMode === 'raw') {
           if (!sr) { body.innerHTML = '<div class="empty">No Core source document attached.</div>'; return; }
-          $('search-inspector-title').textContent = sr.key;
-          const raw = await apiText(`/v1/objects/${encodeURIComponent(sr.bucket)}/${sr.key.split('/').map(encodeURIComponent).join('/')}?version=${encodeURIComponent(sr.version_id)}`);
+          $('search-inspector-title').textContent = sr.page ? `${sr.key} · p.${sr.page}` : sr.key;
+          const raw = await apiText(`/v1/objects/${encodeURIComponent(sr.bucket)}/${sr.key.split('/').map(encodeURIComponent).join('/')}?version=${encodeURIComponent(sr.version_id)}&extracted=true`);
           body.innerHTML = `
             <div class="raw-box">${highlightBytes(raw, sr.byte_start, sr.byte_end, hit.stale ? 'hl-fading' : 'hl-derived')}</div>
           `;
@@ -3821,14 +3878,36 @@
       updateFsSelectionSummary();
     });
 
+    function arrayBufferToBase64(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+      }
+      return btoa(bin);
+    }
+
     $('ing-mode-seg').querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
         state.ingestMode = b.dataset.im;
         $('ing-mode-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-        $('ing-folder-pane').style.display = state.ingestMode === 'folder' ? 'block' : 'none';
-        $('ing-note-pane').style.display = state.ingestMode === 'note' ? 'block' : 'none';
-        $('ing-submit-btn').textContent = state.ingestMode === 'folder' ? 'Add Source & Sync' : 'Save Note';
-        if (state.ingestMode === 'folder' && !state.fsEntries.length) loadFsBrowser(state.fsPath || '');
+        $('ing-local-pane').style.display = state.ingestMode === 'local' ? 'block' : 'none';
+        $('ing-cloud-pane').style.display = state.ingestMode === 'cloud' ? 'block' : 'none';
+        $('ing-paste-pane').style.display = state.ingestMode === 'paste' ? 'block' : 'none';
+        $('ing-submit-btn').textContent = state.ingestMode === 'paste' ? 'Save & Chunk' : 'Add Source & Sync';
+        if (state.ingestMode === 'local' && !state.fsEntries.length) loadFsBrowser(state.fsPath || '');
+      });
+    });
+
+    document.querySelectorAll('[data-cloud-prefix]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const inp = $('ing-cloud-uri');
+        if (!inp) return;
+        const pfx = b.dataset.cloudPrefix;
+        const cur = inp.value.trim().replace(/^(s3|gs|az):\/\//i, '');
+        inp.value = pfx + cur;
+        inp.focus();
       });
     });
 
@@ -3836,25 +3915,38 @@
       const f = e.target.files[0];
       if (!f) return;
       if (!$('ing-key').value.trim()) $('ing-key').value = f.name;
-      $('ing-text').value = await f.text();
+      const isTextLike = /\.(md|markdown|txt|csv|tsv|json|jsonl|xml|html|yml|yaml|toml|rs|py|ts|tsx|js|jsx|go|java|sql|sh|eml|rtf|srt|vtt)$/i.test(f.name);
+      if (isTextLike) {
+        state.pasteFileBase64 = null;
+        $('ing-text').value = await f.text();
+        if ($('ing-file-info')) $('ing-file-info').textContent = `Loaded text file: ${f.name} (${fmtBytes(f.size)})`;
+      } else {
+        const buf = await f.arrayBuffer();
+        state.pasteFileBase64 = arrayBufferToBase64(buf);
+        $('ing-text').value = '';
+        if ($('ing-file-info')) $('ing-file-info').textContent = `Ready to extract binary document: ${f.name} (${fmtBytes(f.size)})`;
+      }
     });
 
     $('ing-submit-btn').addEventListener('click', async () => {
       const btn = $('ing-submit-btn');
-      if (state.ingestMode === 'folder') {
-        const source_uri = $('ing-source-uri').value.trim();
-        if (!source_uri) { $('ing-status').textContent = 'Folder path or storage URI required'; return; }
-        const name = ($('ing-source-name')?.value || '').trim() || null;
-        const include_globs = $('ing-globs').value.split(',').map((s) => s.trim()).filter(Boolean);
+      if (state.ingestMode === 'local' || state.ingestMode === 'cloud') {
+        const isCloud = state.ingestMode === 'cloud';
+        const source_uri = $(isCloud ? 'ing-cloud-uri' : 'ing-source-uri').value.trim();
+        if (!source_uri) { $('ing-status').textContent = isCloud ? 'Cloud URI required (s3://, gs://, az://)' : 'Folder path required'; return; }
+        const name = ($(isCloud ? 'ing-cloud-name' : 'ing-source-name')?.value || '').trim() || null;
+        const include_globs = $(isCloud ? 'ing-cloud-globs' : 'ing-globs').value.split(',').map((s) => s.trim()).filter(Boolean);
         const metadata = {};
-        $('ing-folder-meta').value.split(',').forEach((pair) => {
+        $(isCloud ? 'ing-cloud-meta' : 'ing-folder-meta').value.split(',').forEach((pair) => {
           const [k, v] = pair.split('=').map((s) => (s || '').trim());
           if (k && v) metadata[k] = v;
         });
-        const keep_in_place = $('ing-keep-in-place').checked;
-        const watch_enabled = $('ing-watch-enabled') ? $('ing-watch-enabled').checked : false;
+        const keep_in_place = $(isCloud ? 'ing-cloud-keep' : 'ing-keep-in-place').checked;
+        const watch_enabled = isCloud ? false : ($('ing-watch-enabled') ? $('ing-watch-enabled').checked : false);
+        const extract_archives = $(isCloud ? 'ing-cloud-archives' : 'ing-extract-archives').checked;
+        const enable_vision_ocr = $(isCloud ? 'ing-cloud-vision' : 'ing-vision-ocr').checked;
         btn.disabled = true;
-        $('ing-status').textContent = 'Registering source & syncing…';
+        $('ing-status').textContent = 'Registering source & extracting documents…';
         setRunningJob('Syncing source…');
         try {
           const resp = await api('/v1/sources', {
@@ -3863,9 +3955,11 @@
               name,
               bucket: state.bucket,
               source_uri,
-              selected_paths: state.fsSelectedPaths,
+              selected_paths: isCloud ? [] : state.fsSelectedPaths,
               keep_in_place,
               watch_enabled,
+              extract_archives,
+              enable_vision_ocr,
               include_globs,
               exclude_globs: [],
               metadata,
@@ -3892,26 +3986,33 @@
 
       const key = $('ing-key').value.trim();
       const text = $('ing-text').value;
-      if (!key || !text) { $('ing-status').textContent = 'Key & content required'; return; }
+      if (!key || (!text && !state.pasteFileBase64)) { $('ing-status').textContent = 'Key and either text or file upload required'; return; }
       const metadata = {};
       $('ing-meta').value.split(',').forEach((pair) => {
         const [k, v] = pair.split('=').map((s) => (s || '').trim());
         if (k && v) metadata[k] = v;
       });
-      $('ing-status').textContent = 'Saving…';
+      btn.disabled = true;
+      $('ing-status').textContent = 'Extracting & chunking…';
       try {
-        const ver = await api('/v1/objects', {
-          method: 'POST',
-          body: JSON.stringify({ bucket: state.bucket, key, data_utf8: text, metadata, index_now: $('ing-index-now').checked }),
-        });
+        const payload = { bucket: state.bucket, key, metadata, index_now: $('ing-index-now').checked };
+        if (state.pasteFileBase64) payload.data_base64 = state.pasteFileBase64;
+        else payload.data_utf8 = text;
+        const ver = await api('/v1/objects', { method: 'POST', body: JSON.stringify(payload) });
         $('ing-status').textContent = `Saved · ${ver.span_count} chunks`;
         $('ing-key').value = '';
         $('ing-meta').value = '';
         $('ing-text').value = '';
+        $('ing-file').value = '';
+        if ($('ing-file-info')) $('ing-file-info').textContent = '';
+        state.pasteFileBase64 = null;
         await refreshAll();
+        showToast(`Ingested ${key} (${ver.span_count} chunks)`);
         setTimeout(() => $('modal-ingest').classList.remove('open'), 450);
       } catch (err) {
         $('ing-status').textContent = err.message;
+      } finally {
+        btn.disabled = false;
       }
     });
 
@@ -4202,11 +4303,13 @@
       const panel = openDetailModal(`${c.key} · chunk #${c.ordinal}`);
       const keyPath = c.key.split('/').map(encodeURIComponent).join('/');
       try {
-        const { text: raw, headers } = await apiTextWithHeaders(`/v1/objects/${encodeURIComponent(c.bucket)}/${keyPath}?version=${encodeURIComponent(c.version_id)}`);
+        const { text: raw, headers } = await apiTextWithHeaders(`/v1/objects/${encodeURIComponent(c.bucket)}/${keyPath}?version=${encodeURIComponent(c.version_id)}&extracted=true`);
         const drifted = headers.get('x-ruminex-drift') === 'true';
+        const isExtracted = headers.get('x-ruminex-extracted') === 'true';
         const storageMode = headers.get('x-ruminex-storage-mode') || 'cas';
         const sourceUri = headers.get('x-ruminex-source-uri') || '';
         const sourceId = headers.get('x-ruminex-source-id') || '';
+        const pageTag = c.metadata && c.metadata._page ? `<span class="badge core">page ${esc(c.metadata._page)}</span>` : '';
         const metaTags = Object.entries(c.metadata || {}).map(([k, v]) => `<span class="entity-tag">${esc(k)}=${esc(v)}</span>`).join('');
         panel.innerHTML = `
           ${drifted ? `
@@ -4219,6 +4322,8 @@
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span class="badge core">#${esc(c.content_hash.slice(0, 10))}</span>
               <span class="badge shed">${storageMode === 'reference' ? 'in-place' : 'CAS'}</span>
+              ${isExtracted ? '<span class="badge teal">extracted</span>' : ''}
+              ${pageTag}
               <span class="mono muted">bytes ${c.byte_start}..${c.byte_end} (${fmtBytes(c.byte_len)}) · ${c.hit_count} hits</span>
               ${c.is_distilled ? `<button class="badge derived" id="chunk-jump-derived" style="border:none; cursor:pointer;" title="View linked Derived statement">distilled →</button>` : ''}
             </div>
@@ -4545,10 +4650,11 @@
 
         ${j.error ? `<div style="padding:10px 12px; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-family:var(--mono); font-size:12px; margin-bottom:12px;">${esc(j.error)}</div>` : ''}
 
-        <div style="display:grid; grid-template-columns:repeat(${isIngest ? 5 : 4},minmax(0,1fr)); gap:8px; margin-bottom:14px;">
+        <div style="display:grid; grid-template-columns:repeat(${isIngest ? 6 : 4},minmax(0,1fr)); gap:8px; margin-bottom:14px;">
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Scanned' : 'Evaluated'}</div><div class="stat-big" style="font-size:18px;">${j.total_items}</div></div>
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Succeeded' : 'Promoted'}</div><div class="stat-big" style="font-size:18px; color:var(--derived);">${j.succeeded_count}</div></div>
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Unchanged' : 'Shed'}</div><div class="stat-big" style="font-size:18px; color:var(--ink-2);">${j.unchanged_count}</div></div>
+          ${isIngest ? `<div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Skipped</div><div class="stat-big" style="font-size:18px; color:var(--ink-3);">${j.skipped_count || 0}</div></div>` : ''}
           ${isIngest ? `<div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Deleted</div><div class="stat-big" style="font-size:18px; color:${j.deleted_count ? 'var(--fading)' : 'var(--ink-3)'};">${j.deleted_count || 0}</div></div>` : ''}
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Failed</div><div class="stat-big" style="font-size:18px; color:${j.failed_count ? 'var(--danger)' : 'var(--ink-3)'};">${j.failed_count}</div></div>
         </div>
@@ -4560,6 +4666,7 @@
               <button class="${state.jobItemFilter === 'all' ? 'active' : ''}" data-if="all">All</button>
               <button class="${state.jobItemFilter === 'succeeded' ? 'active' : ''}" data-if="succeeded">OK (${items.filter((x) => x.status === 'succeeded').length})</button>
               <button class="${state.jobItemFilter === 'unchanged' ? 'active' : ''}" data-if="unchanged">Unchanged (${items.filter((x) => x.status === 'unchanged').length})</button>
+              ${isIngest ? `<button class="${state.jobItemFilter === 'skipped' ? 'active' : ''}" data-if="skipped">Skipped (${items.filter((x) => x.status === 'skipped').length})</button>` : ''}
               ${isIngest ? `<button class="${state.jobItemFilter === 'deleted' ? 'active' : ''}" data-if="deleted">Deleted (${items.filter((x) => x.status === 'deleted').length})</button>` : ''}
               <button class="${state.jobItemFilter === 'failed' ? 'active' : ''}" data-if="failed">Failed (${items.filter((x) => x.status === 'failed').length})</button>
             </div>
@@ -4574,6 +4681,7 @@
                   ${shownItems.length ? shownItems.map((it) => {
                     const badge = it.status === 'succeeded' ? '<span class="badge derived">ok</span>'
                       : it.status === 'unchanged' ? '<span class="badge shed">unchanged</span>'
+                      : it.status === 'skipped' ? '<span class="badge shed">skipped</span>'
                       : it.status === 'deleted' ? '<span class="badge fading">deleted</span>'
                       : '<span class="badge danger">failed</span>';
                     const canOpenChunk = isIngest && (it.status === 'succeeded' || it.status === 'unchanged');
@@ -4582,7 +4690,7 @@
                         <td>${badge}</td>
                         <td>
                           <div class="mono" style="font-size:12px; font-weight:600;">${esc(it.key)} ${canOpenChunk ? '<span class="muted" style="font-weight:400;">→</span>' : ''}</div>
-                          ${it.error ? `<div class="mono" style="font-size:11px; color:${it.status === 'deleted' ? 'var(--fading)' : 'var(--danger)'}; margin-top:2px;">${esc(it.error)}</div>` : ''}
+                          ${it.error ? `<div class="mono" style="font-size:11px; color:${it.status === 'skipped' ? 'var(--ink-3)' : it.status === 'deleted' ? 'var(--fading)' : 'var(--danger)'}; margin-top:2px;">${esc(it.error)}</div>` : ''}
                         </td>
                         <td class="mono muted" style="text-align:right;">${it.chunks_created || '—'}</td>
                         <td class="mono muted" style="text-align:right;">${it.byte_len ? fmtBytes(it.byte_len) : '—'}</td>
@@ -5264,10 +5372,10 @@ console.log(hits);`,
         let ok = 0;
         for (const f of files) {
           try {
-            const text = await f.text();
+            const buf = await f.arrayBuffer();
             await api('/v1/objects', {
               method: 'POST',
-              body: JSON.stringify({ bucket: state.bucket, key: `uploads/${f.name}`, data_utf8: text, metadata: { source: 'drag-drop' }, index_now: true }),
+              body: JSON.stringify({ bucket: state.bucket, key: `uploads/${f.name}`, data_base64: arrayBufferToBase64(buf), metadata: { source: 'drag-drop' }, index_now: true }),
             });
             ok++;
           } catch {}
