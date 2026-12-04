@@ -14,7 +14,15 @@
 
 <br />
 
-<img src="docs/assets/derived-dark.png" alt="Ruminex Derived Knowledge Graph in Fjord Night Dark Mode" width="100%" />
+<img src="docs/assets/search-results.png" alt="Ruminex Blended Search Results and Byte-Grounded Document Viewer (Light Theme)" width="100%" />
+
+<br /><br />
+
+<img src="docs/assets/search-home.png" alt="Ruminex Google-Style Search Home with B/D/C Recent Search Stats (Light Theme)" width="100%" />
+
+<br /><br />
+
+<img src="docs/assets/overview-light.png" alt="Ruminex Concentric Derived and Core Memory Overview (Light Theme)" width="100%" />
 
 </div>
 
@@ -53,7 +61,7 @@ Raw Docs / Code / HTML / CSV / Episodes
 ```
 
 <div align="center">
-  <img src="docs/assets/blended-search.png" alt="Ruminex Blended Search Workbench" width="100%" />
+  <img src="docs/assets/derived-light.png" alt="Ruminex Derived Knowledge Graph and Falling Leaves (Light Theme)" width="100%" />
 </div>
 
 ---
