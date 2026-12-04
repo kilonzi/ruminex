@@ -71,32 +71,57 @@ impl From<CliRuminationMode> for RuminationMode {
     }
 }
 
+fn default_store_path() -> PathBuf {
+    std::env::var("RUMINEX_STORE_PATH")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("./ruminex_store"))
+}
+
+fn display_abs_path(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| {
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|cwd| cwd.join(path))
+                .unwrap_or_else(|_| path.to_path_buf())
+        }
+    })
+}
+
+fn is_default_store_path(path: &Path) -> bool {
+    path == Path::new("./ruminex_store") || path == Path::new("ruminex_store")
+}
+
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Initialize a new ruminex store directory
+    /// Initialize a new ruminex store directory (default: ./ruminex_store)
     Init {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         json: bool,
     },
     /// Show store statistics, telemetry, and disk usage
     Stats {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         json: bool,
     },
     /// Verify CAS chunk blake3 checksums and manifest integrity
     Verify {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         json: bool,
     },
-    /// Serve a local store over HTTP/JSON with multi-writer actor and optional Nordic UI
+    /// Serve a local store over HTTP/JSON with Web UI, Docs, and live file watcher
     Serve {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "127.0.0.1:7420")]
         bind: SocketAddr,
@@ -126,14 +151,14 @@ enum Commands {
     },
     /// Run a native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
     Mcp {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
     },
     /// Run a drop-in OpenAI-compatible local memory proxy that auto-injects Ruminex memory
     Proxy {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "127.0.0.1:7421")]
         bind: SocketAddr,
@@ -148,7 +173,7 @@ enum Commands {
     },
     /// Export a portable single-file .rmx snapshot with BLAKE3 integrity verification
     Snapshot {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         output: PathBuf,
@@ -157,7 +182,7 @@ enum Commands {
     },
     /// Restore a portable .rmx snapshot archive into a store
     Restore {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         input: PathBuf,
@@ -166,7 +191,7 @@ enum Commands {
     },
     /// Analyze CAS pack segment utilization and reclaimable bytes
     Compact {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         json: bool,
@@ -175,7 +200,7 @@ enum Commands {
     IngestFolder {
         /// Folder path or storage URI (e.g. ./docs, file:///abs/path, s3://bucket/prefix)
         source_uri: String,
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -191,7 +216,7 @@ enum Commands {
     },
     /// List recorded background/ingest/distill/maintenance jobs
     Jobs {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         kind: Option<String>,
@@ -202,7 +227,7 @@ enum Commands {
     },
     /// Ingest a file or directory of files into a bucket
     Put {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -221,7 +246,7 @@ enum Commands {
     },
     /// Fetch raw object bytes from CAS to stdout or an output file
     Get {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -234,7 +259,7 @@ enum Commands {
     },
     /// Soft-delete an object's latest pointer and mark dependent Tier 1 memories stale
     Delete {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -245,7 +270,7 @@ enum Commands {
     },
     /// Inspect ingest/index status for an object version
     Status {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -258,7 +283,7 @@ enum Commands {
     },
     /// List extracted spans and exact SourceRef offsets for an object version
     Spans {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -271,7 +296,7 @@ enum Commands {
     },
     /// Index any pending versions in the store
     IndexPending {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         bucket: Option<String>,
@@ -280,7 +305,7 @@ enum Commands {
     },
     /// Execute tiered hybrid recall
     Recall {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -311,7 +336,7 @@ enum Commands {
     },
     /// Execute schema-on-read projection/validation over ingested spans
     Project {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -331,7 +356,7 @@ enum Commands {
     },
     /// Run a rumination pass (consolidation, routing cluster update, retirement, or reembed)
     Ruminate {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -354,7 +379,7 @@ enum Commands {
     },
     /// List Tier 2 hot spans queued as consolidation candidates
     Candidates {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -365,7 +390,7 @@ enum Commands {
     },
     /// Retire a Tier 1 derived memory
     Retire {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -376,7 +401,7 @@ enum Commands {
     },
     /// Inspect DERIVED_FROM, CO_OCCURS_IN_QUERY, and SUPERSEDED_BY lineage for a memory
     Lineage {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         bucket: Option<String>,
@@ -396,7 +421,7 @@ enum Commands {
 enum SchemaCommands {
     /// Register a versioned schema definition from a JSON file
     Register {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
@@ -417,7 +442,7 @@ enum SchemaCommands {
 enum ReplayCommands {
     /// Export recorded query traces to a JSONL replay suite
     Record {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         bucket: Option<String>,
@@ -428,7 +453,7 @@ enum ReplayCommands {
     },
     /// Run a JSONL replay suite deterministically against a specific epoch
     Run {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         suite: PathBuf,
@@ -439,7 +464,7 @@ enum ReplayCommands {
     },
     /// Compare replay metrics and rank/citation diffs between two epochs
     Diff {
-        #[arg(long)]
+        #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long)]
         bucket: Option<String>,
@@ -482,17 +507,78 @@ where
 fn execute(cli: Cli) -> Result<(), String> {
     match cli.command {
         Commands::Init { path, json } => {
-            let store = MemoryStore::init(&path).map_err(|e| e.to_string())?;
+            let (store, created) = if path.join("manifest.json").exists() {
+                (MemoryStore::open(&path).map_err(|e| e.to_string())?, false)
+            } else {
+                (MemoryStore::init(&path).map_err(|e| e.to_string())?, true)
+            };
             let stats = store.stats().map_err(|e| e.to_string())?;
             if json {
                 print_json(&stats)?;
             } else {
+                let abs = display_abs_path(&path);
+                let abs_str = abs.display().to_string();
+                let serve_cmd = if is_default_store_path(&path) {
+                    "ruminex serve".to_string()
+                } else {
+                    format!("ruminex serve --path {}", path.display())
+                };
+                let ingest_cmd = if is_default_store_path(&path) {
+                    "ruminex ingest-folder ./docs".to_string()
+                } else {
+                    format!("ruminex ingest-folder ./docs --path {}", path.display())
+                };
+                let status_label = if created {
+                    "Initialized new store"
+                } else {
+                    "Store already initialized"
+                };
+                println!();
+                println!("╭──────────────────────────────────────────────────────────────────╮");
+                println!("│  Ruminex v{:<54} │", env!("CARGO_PKG_VERSION"));
+                println!("╰──────────────────────────────────────────────────────────────────╯");
+                println!("  Status       {status_label}");
+                println!("  Store        {abs_str}");
                 println!(
-                    "Initialized ruminex store at {} (store_id={}, epoch={})",
-                    path.display(),
-                    stats.store_id,
-                    stats.current_epoch
+                    "  Store ID     {} (epoch {}, embedder {})",
+                    stats.store_id, stats.current_epoch, stats.embedder_name
                 );
+                println!();
+                println!("  1. Start the server (Web UI + Docs + REST API + Live Watcher):");
+                println!("     {serve_cmd}");
+                println!();
+                println!("  2. Endpoints (once `ruminex serve` is running):");
+                println!("     Web UI       http://127.0.0.1:7420");
+                println!("     Docs         http://127.0.0.1:7420/docs");
+                println!("     HTTP API     http://127.0.0.1:7420/v1");
+                println!("     Events SSE   http://127.0.0.1:7420/v1/events");
+                println!("     Health       http://127.0.0.1:7420/health");
+                println!();
+                println!("  3. Ingest a local folder (PDF, DOCX, XLSX, MD, code, images):");
+                println!("     {ingest_cmd}");
+                println!();
+                println!("  4. Connect MCP (Claude Desktop / Cursor / Windsurf):");
+                println!("     ruminex mcp --path {abs_str}");
+                println!();
+                println!("     {{");
+                println!("       \"mcpServers\": {{");
+                println!("         \"ruminex\": {{");
+                println!("           \"command\": \"ruminex\",");
+                println!(
+                    "           \"args\": [\"mcp\", \"--path\", \"{}\"]",
+                    abs_str.replace('\\', "\\\\").replace('"', "\\\"")
+                );
+                println!("         }}");
+                println!("       }}");
+                println!("     }}");
+                println!();
+                println!("  5. OpenAI-compatible Memory Proxy:");
+                println!("     ruminex proxy --upstream http://127.0.0.1:11434/v1");
+                println!();
+                println!("  6. Python SDK:");
+                println!("     from ruminex import MemoryStore");
+                println!("     store = MemoryStore.open_or_create({:?})", path.display().to_string());
+                println!();
             }
             Ok(())
         }
@@ -638,6 +724,7 @@ fn execute(cli: Cli) -> Result<(), String> {
                     enable_ui: ui,
                     fs_root,
                     disable_fs_browse,
+                    store_path: Some(display_abs_path(&path)),
                 },
             )
         }

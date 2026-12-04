@@ -41,6 +41,8 @@ pub struct ServerConfig {
     pub fs_root: Option<std::path::PathBuf>,
     /// When true, `/v1/fs/browse` returns `403 Forbidden` (recommended for untrusted public hosts).
     pub disable_fs_browse: bool,
+    /// Optional display path of the backing store (printed in the startup banner).
+    pub store_path: Option<std::path::PathBuf>,
 }
 
 impl Default for ServerConfig {
@@ -52,6 +54,7 @@ impl Default for ServerConfig {
             enable_ui: true,
             fs_root: None,
             disable_fs_browse: false,
+            store_path: None,
         }
     }
 }
@@ -657,6 +660,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/", get(handle_ui))
         .route("/ui", get(handle_ui))
+        .route("/docs", get(handle_ui))
         .route("/health", get(handle_health))
         .route("/metrics", get(handle_metrics))
         .nest("/v1", api_routes)
@@ -680,10 +684,48 @@ pub fn run_server_blocking(
             .await
             .map_err(|e| format!("failed to bind {}: {e}", config.bind))?;
         let local_addr = listener.local_addr().unwrap_or(config.bind);
-        eprintln!(
-            "ruminex server listening on http://{local_addr} (workers={}, ui={})",
-            config.workers, config.enable_ui
-        );
+        let auth_mode = if config.token.is_some()
+            || std::env::var("RUMINEX_API_KEYS")
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .is_some()
+        {
+            "Bearer token required"
+        } else {
+            "Open (local dev — pass --token for auth)"
+        };
+        let fs_mode = if config.disable_fs_browse {
+            "Disabled (--disable-fs-browse)".to_string()
+        } else if let Some(ref root) = config.fs_root {
+            format!("Scoped to {}", root.display())
+        } else {
+            "Local machine (pass --fs-root to restrict)".to_string()
+        };
+        let mcp_hint = match config.store_path {
+            Some(ref p) => format!("ruminex mcp --path {}", p.display()),
+            None => "ruminex mcp".to_string(),
+        };
+        eprintln!();
+        eprintln!("╭──────────────────────────────────────────────────────────────────╮");
+        eprintln!("│  Ruminex Server v{:<47} │", env!("CARGO_PKG_VERSION"));
+        eprintln!("╰──────────────────────────────────────────────────────────────────╯");
+        if config.enable_ui {
+            eprintln!("  Web UI       http://{local_addr}");
+            eprintln!("  Docs         http://{local_addr}/docs");
+        } else {
+            eprintln!("  Web UI       disabled (--ui false)");
+        }
+        eprintln!("  HTTP API     http://{local_addr}/v1");
+        eprintln!("  Events SSE   http://{local_addr}/v1/events");
+        eprintln!("  Health       http://{local_addr}/health");
+        eprintln!("  MCP (stdio)  {mcp_hint}");
+        if let Some(ref p) = config.store_path {
+            eprintln!("  Store        {}", p.display());
+        }
+        eprintln!("  Auth         {auth_mode}");
+        eprintln!("  FS Browse    {fs_mode}");
+        eprintln!("  Workers      {}", config.workers);
+        eprintln!();
         let state = AppState::with_fs_policy(
             store,
             config.token,

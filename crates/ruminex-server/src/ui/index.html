@@ -1023,6 +1023,389 @@
       .settings-nav { position: static; flex-direction: row; overflow-x: auto; }
       .settings-grid-2 { grid-template-columns: 1fr; }
     }
+
+    /* Stripe-style Interactive Developer Docs */
+    .docs-layout {
+      display: grid;
+      grid-template-columns: 256px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+    .docs-sidebar {
+      position: sticky;
+      top: 72px;
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .docs-search-wrap {
+      position: relative;
+    }
+    .docs-search-wrap input {
+      width: 100%;
+      padding: 7px 10px 7px 30px;
+      font-size: 12.5px;
+      border-radius: 8px;
+      background: var(--canvas);
+    }
+    .docs-search-icon {
+      position: absolute;
+      left: 9px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 14px;
+      height: 14px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+    .docs-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .docs-group-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 6px 10px 4px;
+    }
+    .docs-nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      padding: 7px 10px;
+      border: none;
+      border-left: 2px solid transparent;
+      border-radius: 0 7px 7px 0;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .docs-nav-btn:hover {
+      background: var(--surface-soft);
+      color: var(--ink);
+    }
+    .docs-nav-btn.active {
+      background: var(--derived-soft);
+      color: var(--derived);
+      border-left-color: var(--derived);
+      font-weight: 600;
+    }
+    .docs-article {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px 34px 32px;
+      min-width: 0;
+    }
+    .docs-breadcrumb {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--derived);
+      margin-bottom: 6px;
+    }
+    .docs-hero-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border-soft);
+      margin-bottom: 22px;
+    }
+    .docs-title {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      color: var(--ink);
+      margin: 0 0 8px 0;
+    }
+    .docs-lead {
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: var(--ink-2);
+      max-width: 68ch;
+      margin: 0;
+    }
+    .docs-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .docs-body h3 {
+      font-size: 16.5px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      margin: 26px 0 10px 0;
+    }
+    .docs-body h3:first-child { margin-top: 0; }
+    .docs-body p {
+      font-size: 14px;
+      line-height: 1.68;
+      color: var(--ink-2);
+      margin: 0 0 12px 0;
+      max-width: 74ch;
+    }
+    .docs-body ul {
+      margin: 0 0 14px 0;
+      padding-left: 20px;
+      color: var(--ink-2);
+      font-size: 13.8px;
+      line-height: 1.65;
+    }
+    .docs-body li { margin-bottom: 5px; }
+    .docs-body code:not(pre code) {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border-soft);
+      color: var(--ink);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+    .doc-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin: 16px 0 22px;
+    }
+    .doc-step {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    .doc-step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--derived-soft);
+      color: var(--derived);
+      border: 1px solid rgba(5, 150, 105, 0.25);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 2px;
+    }
+    .doc-step-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 5px;
+    }
+    .doc-code {
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #1E293B;
+      background: #0F172A;
+      margin: 12px 0 16px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+    .doc-code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 12px;
+      background: #1E293B;
+      border-bottom: 1px solid #334155;
+      flex-wrap: wrap;
+    }
+    .doc-code-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .doc-code-tab {
+      border: none;
+      background: transparent;
+      color: #94A3B8;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .doc-code-tab:hover { color: #F8FAFC; background: rgba(255,255,255,0.06); }
+    .doc-code-tab.active { color: #34D399; background: rgba(16, 185, 129, 0.14); }
+    .doc-code-label {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: #94A3B8;
+    }
+    .doc-copy-btn {
+      border: 1px solid #334155;
+      background: #0F172A;
+      color: #CBD5E1;
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: border-color 0.12s ease, color 0.12s ease;
+    }
+    .doc-copy-btn:hover { border-color: #34D399; color: #FFFFFF; }
+    .doc-code pre {
+      margin: 0;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.2px;
+      line-height: 1.6;
+      color: #E2E8F0;
+      white-space: pre;
+    }
+    .doc-callout {
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--core);
+      background: var(--canvas);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin: 14px 0 18px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--ink-2);
+    }
+    .doc-callout.tip { border-left-color: var(--derived); background: var(--derived-soft); }
+    .doc-callout.warn { border-left-color: var(--fading); background: var(--fading-soft); }
+    .doc-callout strong { color: var(--ink); }
+    .doc-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin: 14px 0 18px;
+    }
+    .doc-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: var(--canvas);
+    }
+    .doc-card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 5px;
+    }
+    .doc-card p {
+      font-size: 12.8px;
+      line-height: 1.55;
+      margin: 0;
+      color: var(--ink-2);
+    }
+    .doc-table-wrap {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+      margin: 12px 0 18px;
+    }
+    .doc-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.8px;
+    }
+    .doc-table th {
+      text-align: left;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: var(--surface-soft);
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .doc-table td {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--ink-2);
+      vertical-align: top;
+      line-height: 1.5;
+    }
+    .doc-table tr:last-child td { border-bottom: none; }
+    .doc-endpoint {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--canvas);
+      margin-bottom: 8px;
+    }
+    .http-pill {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      min-width: 54px;
+      text-align: center;
+    }
+    .http-pill.GET { background: var(--core-soft); color: var(--core); }
+    .http-pill.POST { background: var(--derived-soft); color: var(--derived); }
+    .http-pill.PUT, .http-pill.PATCH { background: var(--fading-soft); color: var(--fading); }
+    .http-pill.DELETE { background: rgba(220, 38, 38, 0.12); color: var(--danger); }
+    .doc-pager {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 28px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border-soft);
+    }
+    .doc-pager-btn {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--canvas);
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .doc-pager-btn:hover { border-color: var(--derived); background: var(--surface-soft); }
+    .doc-pager-btn.next { text-align: right; align-items: flex-end; }
+    .doc-pager-dir { font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .doc-pager-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    @media (max-width: 900px) {
+      .docs-layout { grid-template-columns: 1fr; }
+      .docs-sidebar { position: static; max-height: none; }
+      .docs-article { padding: 20px; }
+      .doc-grid-2, .doc-pager { grid-template-columns: 1fr; }
+    }
     .dt-pager select {
       height: 28px;
       padding: 0 8px;
@@ -1434,6 +1817,10 @@
       </button>
       <button class="pill icon-only" id="theme-toggle-btn" title="Toggle Dark Mode">
         <svg class="icon icon-sm" id="theme-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+      <button class="pill" id="open-docs-btn" title="Developer Documentation (/docs)">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        Docs
       </button>
       <button class="pill" id="open-settings-btn" title="Settings: Schedules, AI &amp; API Keys, Access, Maintenance">
         <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -1896,6 +2283,20 @@
         </div>
       </div>
     </section>
+
+    <!-- ==================== TAB 7: DOCS (STRIPE-STYLE DEVELOPER DOCUMENTATION) ==================== -->
+    <section id="tab-docs" class="view">
+      <div class="docs-layout">
+        <aside class="docs-sidebar" aria-label="Documentation Navigation">
+          <div class="docs-search-wrap">
+            <svg class="docs-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+            <input id="docs-filter-input" type="text" placeholder="Filter docs…" autocomplete="off" />
+          </div>
+          <nav id="docs-nav-host"></nav>
+        </aside>
+        <article class="docs-article" id="docs-article-host"></article>
+      </div>
+    </section>
   </main>
 
   <!-- ==================== MODAL: Reusable Item / Job / Chunk / Statement Detail ==================== -->
@@ -2171,6 +2572,8 @@
       fsEntries: [],
       fsSelectedPaths: [],
       settingsSection: 'schedules',
+      docSection: 'quickstart',
+      docsFilter: '',
       selectedJobId: null,
       jobsFilter: 'all',
       jobItemFilter: 'all',
@@ -2391,6 +2794,19 @@
       document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === `tab-${tab}`));
       const sBtn = $('open-settings-btn');
       if (sBtn) sBtn.classList.toggle('soft-derived', tab === 'settings');
+      const dBtn = $('open-docs-btn');
+      if (dBtn) dBtn.classList.toggle('soft-derived', tab === 'docs');
+      if (tab === 'docs') {
+        renderDocs();
+        try {
+          const target = `/docs#${state.docSection}`;
+          if (window.location.pathname !== '/docs' || window.location.hash !== `#${state.docSection}`) {
+            window.history.replaceState(null, '', target);
+          }
+        } catch {}
+      } else if (window.location.pathname === '/docs') {
+        try { window.history.replaceState(null, '', '/'); } catch {}
+      }
       if (tab === 'overview') renderOverview();
       if (tab === 'derived') { renderDerivedList(); renderMemoryGraph(); }
       if (tab === 'core') { renderCasPackBar(); renderChunkList(); }
@@ -2408,6 +2824,11 @@
       renderSettingsPage();
     }
 
+    function openDocs(sec = null) {
+      if (sec) state.docSection = sec;
+      switchTab('docs');
+    }
+
     document.querySelectorAll('.nav-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
     $('brand-home').addEventListener('click', () => switchTab('overview'));
     $('ov-derived-card').addEventListener('click', () => switchTab('derived'));
@@ -2415,6 +2836,7 @@
     $('ov-goto-search').addEventListener('click', () => switchTab('search'));
     $('ov-goto-core').addEventListener('click', () => openIngestModal());
     $('open-settings-btn').addEventListener('click', () => openSettings());
+    if ($('open-docs-btn')) $('open-docs-btn').addEventListener('click', () => openDocs());
     $('live-job-pill').addEventListener('click', () => switchTab('jobs'));
 
     $('settings-nav').querySelectorAll('.settings-nav-btn').forEach((b) => {
@@ -5352,6 +5774,9 @@
         { label: 'Core · Data Sources & Live Watch', hint: 'Sources', run: () => { state.coreViewMode = 'sources'; $('core-view-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.v === 'sources')); switchTab('core'); } },
         { label: 'Derived · Statement Graph & Table', hint: 'Tab', run: () => switchTab('derived') },
         { label: 'Jobs · Ingest, Distill & Maintenance', hint: 'Tab', run: () => switchTab('jobs') },
+        { label: 'Docs · Quickstart & Developer Guides', hint: 'Docs', run: () => openDocs('quickstart') },
+        { label: 'Docs · HTTP REST & SSE API Reference', hint: 'Docs', run: () => openDocs('rest-api') },
+        { label: 'Docs · MCP Integration (Claude / Cursor)', hint: 'Docs', run: () => openDocs('mcp') },
         { label: 'Add Data Source (Folder / Files / S3 / GCS)', hint: 'Action', run: () => openIngestModal() },
         { label: 'Settings · Scheduled Jobs', hint: 'Settings', run: () => openSettings('schedules') },
         { label: 'Settings · AI & API Keys (Extractor / Embedder)', hint: 'Settings', run: () => openSettings('ai') },
@@ -5461,10 +5886,595 @@ console.log(hits);`,
       } catch {}
     });
 
+    /* ==================== STRIPE-STYLE INTERACTIVE DOCS ==================== */
+    function docCodeBlock(titleOrTabs, singleCode = null) {
+      const id = `dcb_${Math.random().toString(36).slice(2, 9)}`;
+      if (Array.isArray(titleOrTabs)) {
+        const tabs = titleOrTabs;
+        const buttons = tabs.map((t, idx) =>
+          `<button class="doc-code-tab ${idx === 0 ? 'active' : ''}" data-dcb="${id}" data-idx="${idx}">${esc(t.label)}</button>`
+        ).join('');
+        const payloads = tabs.map((t, idx) =>
+          `<pre data-dcb-pane="${id}" data-idx="${idx}" style="${idx === 0 ? '' : 'display:none;'}">${esc(t.code)}</pre>`
+        ).join('');
+        return `<div class="doc-code"><div class="doc-code-head"><div class="doc-code-tabs">${buttons}</div><button class="doc-copy-btn" data-dcb-copy="${id}">Copy</button></div>${payloads}</div>`;
+      }
+      return `<div class="doc-code"><div class="doc-code-head"><span class="doc-code-label">${esc(titleOrTabs)}</span><button class="doc-copy-btn" data-dcb-copy="${id}">Copy</button></div><pre data-dcb-pane="${id}" data-idx="0">${esc(singleCode || '')}</pre></div>`;
+    }
+
+    function getDocsCatalog() {
+      const origin = window.location.origin || 'http://127.0.0.1:7420';
+      const bucket = state.bucket || 'default';
+      return [
+        {
+          id: 'quickstart',
+          group: 'Getting Started',
+          title: 'Quickstart (60s)',
+          keywords: 'install pip init serve quickstart start hello world',
+          lead: 'Go from zero to local hybrid memory, live file watching, Web UI, REST API, and MCP in under a minute.',
+          actions: [
+            { label: '+ Add Source', primary: true, run: () => openIngestModal() },
+            { label: 'Open Search', run: () => switchTab('search') },
+          ],
+          body: () => `
+            <div class="doc-steps">
+              <div class="doc-step">
+                <div class="doc-step-num">1</div>
+                <div>
+                  <div class="doc-step-title">Install Ruminex</div>
+                  <p>Install the native Rust-backed package from PyPI (includes both the <code>ruminex</code> CLI and Python SDK).</p>
+                  ${docCodeBlock('bash', `pip install ruminex`)}
+                </div>
+              </div>
+              <div class="doc-step">
+                <div class="doc-step-num">2</div>
+                <div>
+                  <div class="doc-step-title">Initialize a store with zero-config defaults</div>
+                  <p>Creates <code>./ruminex_store</code> (or <code>$RUMINEX_STORE_PATH</code>) and prints your UI, Docs, API, and MCP setup.</p>
+                  ${docCodeBlock('bash', `ruminex init`)}
+                </div>
+              </div>
+              <div class="doc-step">
+                <div class="doc-step-num">3</div>
+                <div>
+                  <div class="doc-step-title">Start the server, Web UI, Docs &amp; live watcher</div>
+                  <p>Starts the multi-writer HTTP API, embedded Web UI, interactive Docs, background scheduler, and OS file watcher on <code>127.0.0.1:7420</code>.</p>
+                  ${docCodeBlock('bash', `ruminex serve`)}
+                </div>
+              </div>
+              <div class="doc-step">
+                <div class="doc-step-num">4</div>
+                <div>
+                  <div class="doc-step-title">Ingest files and recall with exact citations</div>
+                  <p>Point Ruminex at any folder of PDFs, Word docs, spreadsheets, Markdown, or code — files stay in place with zero duplication.</p>
+                  ${docCodeBlock([
+                    { label: 'CLI', code: `ruminex ingest-folder ./docs\nruminex recall "refund policy window" --hydrate` },
+                    { label: 'Python', code: `from ruminex import MemoryStore\n\nstore = MemoryStore.connect("${origin}")\njob = store.ingest_source("./docs", bucket="${bucket}")\nprint(f"Indexed {job.succeeded_count} files ({job.chunks_created} chunks)")\n\nres = store.recall("refund policy window", bucket="${bucket}", hydrate_evidence=True)\nfor hit in res.hits:\n    print(f"[{hit.tier}] {hit.score:.0%} — {hit.text}")` },
+                    { label: 'curl', code: `curl -s ${origin}/v1/recall \\\n  -H "Content-Type: application/json" \\\n  -d '{"bucket":"${bucket}","query":"refund policy window","tier_policy":"blended","top_k":8,"hydrate_evidence":true}'` },
+                  ])}
+                </div>
+              </div>
+            </div>
+            <div class="doc-callout tip">
+              <strong>Live server URL detected:</strong> All code snippets in these docs automatically target <code>${esc(origin)}</code> and bucket <code>${esc(bucket)}</code>.
+            </div>
+          `,
+        },
+        {
+          id: 'install',
+          group: 'Getting Started',
+          title: 'Installation',
+          keywords: 'pip docker homebrew cargo binary macos linux wheel pypi',
+          lead: 'Run Ruminex via PyPI wheels, Docker, Homebrew, prebuilt GitHub binaries, or build from Cargo source.',
+          body: () => `
+            <h3>Install options</h3>
+            ${docCodeBlock([
+              { label: 'PyPI (Recommended)', code: `pip install ruminex\nruminex --version` },
+              { label: 'Docker', code: `docker run --rm -p 7420:7420 \\\n  -v $(pwd)/ruminex_store:/data/store \\\n  -e RUMINEX_FS_ROOT=/data \\\n  ghcr.io/kilonzi/ruminex:latest` },
+              { label: 'Cargo (Source)', code: `cargo install --git https://github.com/kilonzi/ruminex ruminex-cli\nruminex init && ruminex serve` },
+              { label: 'Homebrew', code: `brew tap kilonzi/ruminex https://github.com/kilonzi/ruminex\nbrew install ruminex` },
+            ])}
+            <h3>Zero-config defaults &amp; environment variables</h3>
+            <p>Every CLI subcommand defaults <code>--path</code> to <code>$RUMINEX_STORE_PATH</code> if set, otherwise <code>./ruminex_store</code>. You never have to repeat <code>--path</code> during local development.</p>
+            <div class="doc-table-wrap">
+              <table class="doc-table">
+                <thead><tr><th>Variable</th><th>Default</th><th>Purpose</th></tr></thead>
+                <tbody>
+                  <tr><td><code>RUMINEX_STORE_PATH</code></td><td><code>./ruminex_store</code></td><td>Default store directory for all CLI commands.</td></tr>
+                  <tr><td><code>RUMINEX_API_KEYS</code></td><td><em>unset</em></td><td>Scoped multi-tenant keys: <code>tok_ro:read:default,tok_rw:write:*</code>.</td></tr>
+                  <tr><td><code>RUMINEX_FS_ROOT</code></td><td><em>unset</em></td><td>Jail <code>/v1/fs/browse</code> to a specific root folder in production.</td></tr>
+                  <tr><td><code>RUMINEX_DISABLE_FS_BROWSE</code></td><td><code>false</code></td><td>Set <code>true</code> to disable local filesystem browsing completely.</td></tr>
+                  <tr><td><code>RUMINEX_WEBHOOK_URL</code></td><td><em>unset</em></td><td>POST live ingest, distill, and recall events to a webhook endpoint.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          `,
+        },
+        {
+          id: 'concepts',
+          group: 'Getting Started',
+          title: 'Architecture (Core vs Derived)',
+          keywords: 'architecture core derived tier1 tier2 cas blake3 rrf bm25 vector graph vitality',
+          lead: 'Ruminex separates raw verifiable source evidence (Core) from compact, distilled atomic statements (Derived).',
+          actions: [
+            { label: 'Open Overview', run: () => switchTab('overview') },
+            { label: 'Open Derived Graph', run: () => switchTab('derived') },
+          ],
+          body: () => `
+            <div class="doc-grid-2">
+              <div class="doc-card">
+                <div class="doc-card-title" style="color:var(--core);">Core Memory (Tier 2)</div>
+                <p>Immutable raw documents, chunked into byte-offset or PDF-page spans. Supports <strong>Reference</strong> mode (files stay in place on disk or cloud) and <strong>CAS Pack</strong> mode (BLAKE3 deduplicated storage).</p>
+              </div>
+              <div class="doc-card">
+                <div class="doc-card-title" style="color:var(--derived);">Derived Memory (Tier 1)</div>
+                <p>Concise atomic statements synthesized during <strong>Distill</strong> passes. Every statement carries hard <code>DERIVED_FROM</code> citations back to exact Core spans plus a <strong>Vitality</strong> score.</p>
+              </div>
+            </div>
+            <h3>Hybrid Retrieval &amp; Fusion</h3>
+            <p>Every <code>/v1/recall</code> query runs parallel <strong>BM25 lexical search</strong>, <strong>dense vector cosine search</strong>, and <strong>co-occurrence graph traversal</strong>, fused via Reciprocal Rank Fusion (RRF). Under the default <code>blended</code> policy, Core chunks already covered by a returned Derived statement are automatically deduplicated so your agent context window stays lean.</p>
+            <h3>Vitality &amp; Falling Leaves</h3>
+            <ul>
+              <li><strong>Active:</strong> Frequently recalled statements stay high vitality and are served first.</li>
+              <li><strong>Fading / Stale:</strong> Unused statements decay across distill cycles; modified or deleted source files automatically mark dependent statements stale.</li>
+              <li><strong>Locked:</strong> Pin critical policies or facts with <code>locked: true</code> so Distill or delete reconciliation never sheds them automatically.</li>
+            </ul>
+          `,
+        },
+        {
+          id: 'local-sources',
+          group: 'Ingesting Data',
+          title: 'Local Folders & Live Watcher',
+          keywords: 'ingest folder local watch notify reference mode file picker',
+          lead: 'Point Ruminex at a folder or select individual files — keep bytes in place and let the native OS watcher sync edits and deletes automatically.',
+          actions: [
+            { label: '+ Add Local Source', primary: true, run: () => { state.ingestMode = 'local'; openIngestModal(); } },
+            { label: 'View Sources', run: () => { state.coreViewMode = 'sources'; switchTab('core'); } },
+          ],
+          body: () => `
+            <h3>Register a watched local source</h3>
+            <p>Use the in-app Folder &amp; Multi-File Browser (<strong>+ Add Source → Local</strong>) or call the API / CLI directly. In <strong>Reference</strong> mode (the default), Ruminex records BLAKE3 hashes and indexed chunks without copying gigabytes of files into your store.</p>
+            ${docCodeBlock([
+              { label: 'CLI', code: `# Index in place (default reference mode)\nruminex ingest-folder ./engineering-docs --bucket ${bucket}\n\n# Restrict to specific extensions\nruminex ingest-folder ./repo --include "**/*.md" --include "**/*.pdf" --exclude "**/node_modules/**"\n\n# Copy bytes into BLAKE3 CAS packs instead of referencing in place\nruminex ingest-folder ./contracts --copy` },
+              { label: 'curl (Watched Source)', code: `curl -s -X POST ${origin}/v1/sources \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "bucket": "${bucket}",\n    "name": "Engineering Docs",\n    "source_uri": "/abs/path/to/docs",\n    "storage_mode": "reference",\n    "watch_enabled": true,\n    "extract_archives": true,\n    "vision_ocr": true,\n    "sync_now": true\n  }'` },
+              { label: 'Python', code: `from ruminex import MemoryStore\n\nstore = MemoryStore.open_or_create("./ruminex_store")\njob = store.ingest_source(\n    "./engineering-docs",\n    bucket="${bucket}",\n    storage_mode="reference",\n    include_globs=["**/*.md", "**/*.pdf", "**/*.docx"],\n)\nprint(job.succeeded_count, job.unchanged_count, job.skipped_count)` },
+            ])}
+            <div class="doc-callout">
+              <strong>Live OS Watcher:</strong> Whenever <code>watch_enabled</code> is on and <code>ruminex serve</code> is running, file creates, edits, renames, and deletes are debounced (~1.2s) and synced automatically — updating Core chunks and marking affected Derived statements stale.
+            </div>
+          `,
+        },
+        {
+          id: 'formats',
+          group: 'Ingesting Data',
+          title: 'Universal File Formats',
+          keywords: 'pdf docx pptx xlsx epub odt rtf eml zip ocr vision images formats',
+          lead: 'Pure-Rust extractors parse PDFs, Office suites, spreadsheets, e-books, emails, archives, and images out of the box.',
+          actions: [
+            { label: 'Configure Vision LLM', run: () => openSettings('ai') },
+          ],
+          body: () => `
+            <div class="doc-table-wrap">
+              <table class="doc-table">
+                <thead><tr><th>Category</th><th>Supported Extensions</th><th>Extraction Details</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>PDF Documents</strong></td><td><code>.pdf</code></td><td>Pure-Rust extraction + <code>pdftotext</code> fallback; records exact <code>page</code> numbers in citations.</td></tr>
+                  <tr><td><strong>Word &amp; Slides</strong></td><td><code>.docx</code>, <code>.pptx</code>, <code>.odt</code>, <code>.odp</code>, <code>.rtf</code></td><td>Extracts paragraphs, slides, headings, and tables cleanly in Rust.</td></tr>
+                  <tr><td><strong>Spreadsheets</strong></td><td><code>.xlsx</code>, <code>.xls</code>, <code>.xlsb</code>, <code>.ods</code>, <code>.csv</code>, <code>.tsv</code></td><td>Sheet-by-sheet Markdown/tabular rendering for high-precision recall.</td></tr>
+                  <tr><td><strong>E-Books &amp; Mail</strong></td><td><code>.epub</code>, <code>.eml</code>, <code>.srt</code>, <code>.vtt</code>, <code>.html</code>, <code>.xml</code></td><td>Chapter/header-aware extraction; strips HTML boilerplate.</td></tr>
+                  <tr><td><strong>Code &amp; Text</strong></td><td><code>.md</code>, <code>.txt</code>, <code>.json</code>, <code>.yaml</code>, <code>.toml</code>, <code>.rs</code>, <code>.py</code>, <code>.ts</code>, <code>.go</code>…</td><td>Markdown/section &amp; code-aware chunking with exact UTF-8 byte offsets.</td></tr>
+                  <tr><td><strong>Archives</strong></td><td><code>.zip</code></td><td>Inspects inner files recursively when <em>Extract .zip archives</em> is enabled; unparseable binaries are cleanly counted as <code>Skipped</code> (never noisy failures).</td></tr>
+                  <tr><td><strong>Images (Vision / OCR)</strong></td><td><code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.webp</code>, <code>.gif</code>, <code>.tiff</code></td><td>Uses your configured multimodal LLM (OpenAI / Ollama / Gemini) or local <code>tesseract</code> CLI when enabled.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="doc-callout tip">
+              <strong>Skipped vs Failed:</strong> Executables, keystores, and unsupported binaries are categorized as <code>Skipped</code> (amber) instead of <code>Failed</code> (red), keeping job audits crisp and actionable.
+            </div>
+          `,
+        },
+        {
+          id: 'cloud-sources',
+          group: 'Ingesting Data',
+          title: 'Cloud Storage (S3, GCS, Azure)',
+          keywords: 's3 gcs azure blob cloud bucket uri credentials aws google',
+          lead: 'Ingest directly from Amazon S3, Google Cloud Storage, and Azure Blob Storage with the same reference-mode pipeline.',
+          actions: [
+            { label: '+ Add Cloud Source', primary: true, run: () => { state.ingestMode = 'cloud'; openIngestModal(); } },
+          ],
+          body: () => `
+            <h3>Supported URI Schemes</h3>
+            ${docCodeBlock([
+              { label: 'Amazon S3', code: `export AWS_REGION=us-east-1\nexport AWS_ACCESS_KEY_ID=...\nexport AWS_SECRET_ACCESS_KEY=...\n\nruminex ingest-folder s3://my-company-kb/runbooks/ --bucket ${bucket}` },
+              { label: 'Google Cloud Storage', code: `export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json\n\nruminex ingest-folder gs://my-company-kb/policies/ --bucket ${bucket}` },
+              { label: 'Azure Blob Storage', code: `export AZURE_STORAGE_ACCOUNT_NAME=myaccount\nexport AZURE_STORAGE_ACCOUNT_KEY=...\n\nruminex ingest-folder az://docs-container/specs/ --bucket ${bucket}` },
+            ])}
+            <p>In the Web UI, open <strong>+ Add Source → Cloud</strong>, pick a provider pill (<code>s3://</code>, <code>gs://</code>, or <code>az://</code>), enter your URI, and optionally attach a <strong>Source Sync</strong> schedule in Settings to keep cloud buckets fresh on a cadence.</p>
+            <div class="doc-callout">
+              <strong>Build Feature Note:</strong> Cloud storage backends use Rust's <code>object_store</code> crate behind optional Cargo features (<code>s3</code>, <code>gcs</code>, <code>azure</code>, or <code>cloud-storage</code>). Build with <code>cargo build --release --features cloud-storage</code> when compiling custom binaries with cloud support.
+            </div>
+          `,
+        },
+        {
+          id: 'reconciliation',
+          group: 'Ingesting Data',
+          title: 'Delete Reconciliation & Hash Drift',
+          keywords: 'delete reconcile stale lock hash drift sync integrity',
+          lead: 'Never serve ghost facts from deleted files — Ruminex automatically reconciles deletions and surfaces on-disk drift.',
+          body: () => `
+            <h3>Policy #1: Delete Reconciliation</h3>
+            <p>When a file disappears from a watched folder (or during a manual / scheduled sync):</p>
+            <ul>
+              <li>Its Core object and chunks are removed from active recall immediately.</li>
+              <li>Any Derived statement whose <code>DERIVED_FROM</code> lineage depends on that file is automatically flagged <code>stale</code> (amber badge in Derived).</li>
+              <li><strong>Locked statements</strong> (<code>locked: true</code>) are protected from automatic shedding during <em>Shed Stale</em> or Distill passes.</li>
+            </ul>
+            <h3>Hash-Drift Detection</h3>
+            <p>Whenever you inspect a Reference-mode document in the UI or call <code>GET /v1/objects/{bucket}/{key}</code>, Ruminex compares the current file's BLAKE3 hash on disk against the indexed hash and sets <code>X-Ruminex-Drift: true</code> if the file changed outside a sync — displaying a 1-click <strong>Re-sync Source</strong> banner.</p>
+            ${docCodeBlock('curl (Shed all unlocked stale statements)', `curl -s -X POST ${origin}/v1/memories/${bucket}/shed-stale`)}
+          `,
+        },
+        {
+          id: 'distill',
+          group: 'Distill & Automation',
+          title: 'Distill & Atomic Statements',
+          keywords: 'distill ruminate llm extractor ollama openai anthropic gemini preview',
+          lead: 'Promote frequently queried Core chunks into crisp, cited Derived statements — locally or with any OpenAI-compatible LLM.',
+          actions: [
+            { label: 'Configure AI & Keys', primary: true, run: () => openSettings('ai') },
+            { label: 'Preview Distill', run: () => openDistillPreviewModal() },
+          ],
+          body: () => `
+            <h3>How Distill Works (Demand + Nearest Neighbor)</h3>
+            <ol style="padding-left:20px; color:var(--ink-2); font-size:13.8px; line-height:1.65; margin:0 0 14px;">
+              <li><strong>Demand detection:</strong> Core chunks hit repeatedly during recall enter the hot candidate queue.</li>
+              <li><strong>Semantic grouping:</strong> Each hot chunk pulls its nearest-neighbor chunks so the LLM sees complete context without scanning your entire corpus.</li>
+              <li><strong>Atomic extraction:</strong> Extracts structured statements (<code>fact</code>, <code>policy</code>, <code>procedure</code>, <code>decision</code>) with strict citations back to Core spans.</li>
+              <li><strong>Falling Leaves pruning:</strong> Low-vitality or stale statements are retired cleanly (unless locked).</li>
+            </ol>
+            <h3>Dry-run preview (0 LLM calls) &amp; triggering Distill</h3>
+            ${docCodeBlock([
+              { label: 'curl', code: `# 1. Dry-run preview (shows groups & estimated tokens, 0 LLM calls)\ncurl -s -X POST ${origin}/v1/distill/preview \\\n  -H "Content-Type: application/json" \\\n  -d '{"bucket":"${bucket}"}'\n\n# 2. Run Distill now\ncurl -s -X POST ${origin}/v1/distill/run \\\n  -H "Content-Type: application/json" \\\n  -d '{"bucket":"${bucket}","retire_unused":true}'` },
+              { label: 'Configure Ollama / OpenAI', code: `# Point Distill extractor at local Ollama (or OpenAI / Anthropic / Gemini)\ncurl -s -X POST ${origin}/v1/extractor \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "kind": "openai_compatible",\n    "base_url": "http://127.0.0.1:11434/v1",\n    "model": "llama3.2:latest"\n  }'` },
+              { label: 'CLI', code: `ruminex ruminate --bucket ${bucket} --consolidate --prune` },
+            ])}
+          `,
+        },
+        {
+          id: 'schedules',
+          group: 'Distill & Automation',
+          title: 'Unified Schedules & Live Jobs',
+          keywords: 'schedule cron cadence jobs logs streaming sse verify compact sync',
+          lead: 'Automate Distill, Source Syncs, BLAKE3 Verification, and Compaction — with real-time streamed execution logs right inside the Jobs table.',
+          actions: [
+            { label: 'Open Schedules', primary: true, run: () => openSettings('schedules') },
+            { label: 'Open Jobs', run: () => switchTab('jobs') },
+          ],
+          body: () => `
+            <h3>Unified Schedule Job Kinds</h3>
+            <div class="doc-table-wrap">
+              <table class="doc-table">
+                <thead><tr><th>Job Kind</th><th>What it runs</th><th>Recommended Cadence</th></tr></thead>
+                <tbody>
+                  <tr><td><code>distill</code></td><td>Promotes hot Core chunks to Derived statements &amp; prunes stale memories.</td><td>Hourly / Daily</td></tr>
+                  <tr><td><code>ingest</code></td><td>Re-syncs a registered local or cloud Data Source (including delete reconciliation).</td><td>Every 15m / Hourly</td></tr>
+                  <tr><td><code>verify</code></td><td>Validates every BLAKE3 CAS chunk checksum and manifest integrity.</td><td>Daily / Weekly</td></tr>
+                  <tr><td><code>compact</code></td><td>Analyzes CAS pack segment utilization and reclaimable space.</td><td>Weekly</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <h3>Create a Schedule &amp; Stream Live Job Logs</h3>
+            ${docCodeBlock([
+              { label: 'Create Schedule (curl)', code: `curl -s -X POST ${origin}/v1/distill/schedules \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "name": "Nightly Distill",\n    "bucket": "${bucket}",\n    "job_kind": "distill",\n    "cadence": "daily",\n    "hour_utc": 2,\n    "enabled": true,\n    "min_core_hits": 2,\n    "shed_after_misses": 3\n  }'` },
+              { label: 'Stream Live SSE Logs', code: `curl -N ${origin}/v1/events\n# Emits: job_start, job_log, job_done, ingest, recall, distill_done` },
+              { label: 'Inspect Jobs (CLI)', code: `ruminex jobs --limit 20` },
+            ])}
+          `,
+        },
+        {
+          id: 'python-sdk',
+          group: 'Libraries & API',
+          title: 'Python SDK',
+          keywords: 'python sdk library pip MemoryStore open_or_create connect recall ingest',
+          lead: 'Use Ruminex embedded directly in-process (zero network hops, native Rust speed) or connect to a running server over HTTP.',
+          actions: [
+            { label: 'Access & SDKs', run: () => openSettings('access') },
+          ],
+          body: () => `
+            <h3>Embedded vs Remote Client</h3>
+            <p>Install via <code>pip install ruminex</code>. Both <code>MemoryStore.open_or_create()</code> (embedded Rust engine in your Python process) and <code>MemoryStore.connect()</code> (HTTP client to <code>ruminex serve</code>) share the same ergonomic API.</p>
+            ${docCodeBlock([
+              { label: 'Embedded (Local)', code: `from ruminex import MemoryStore\n\n# Zero network overhead — runs native Rust directly inside Python\nstore = MemoryStore.open_or_create("./ruminex_store")\n\n# 1. Ingest a document or an entire folder\nstore.put_object("default", "policies/refunds.md", b"Refunds are allowed within 30 days.")\njob = store.ingest_source("./docs", bucket="default", storage_mode="reference")\n\n# 2. Hybrid recall (BM25 + Vector + Graph)\nres = store.recall(\n    query="What is the refund window?",\n    bucket="default",\n    tier_policy="blended",\n    top_k=5,\n    hydrate_evidence=True,\n)\nfor hit in res.hits:\n    print(f"[{hit.tier}] {hit.score:.2f} {hit.text}")` },
+              { label: 'Remote Server', code: `from ruminex import MemoryStore\n\n# Connect to a running \`ruminex serve\` instance (multi-writer safe)\nstore = MemoryStore.connect("${origin}", token=None)\n\nres = store.recall(\n    query="deployment rollback checklist",\n    bucket="${bucket}",\n    top_k=8,\n    hydrate_evidence=True,\n)\nfor hit in res.hits:\n    print(hit.title, "->", hit.text)` },
+              { label: 'Distill & Jobs', code: `# Run a Distill pass and inspect recent jobs\nrun = store.distill(bucket="${bucket}", retire_unused=True)\nprint(f"Promoted {run.promoted_count}, shed {run.shed_count}")\n\nfor job in store.list_jobs(limit=10):\n    print(job.job_id, job.kind, job.status, job.summary)` },
+            ])}
+          `,
+        },
+        {
+          id: 'ts-sdk',
+          group: 'Libraries & API',
+          title: 'TypeScript / JS SDK',
+          keywords: 'typescript javascript node fetch client sdk nextjs react',
+          lead: 'Connect any Node.js, Bun, Deno, or browser app to Ruminex using standard fetch or the lightweight TypeScript client.',
+          body: () => `
+            <h3>Zero-Dependency TypeScript / Fetch</h3>
+            ${docCodeBlock([
+              { label: 'Recall', code: `const BASE = "${origin}";\n\nexport async function recallMemory(query: string, bucket = "${bucket}") {\n  const res = await fetch(\`\${BASE}/v1/recall\`, {\n    method: "POST",\n    headers: {\n      "Content-Type": "application/json",\n      // "Authorization": "Bearer YOUR_TOKEN",\n    },\n    body: JSON.stringify({\n      bucket,\n      query,\n      tier_policy: "blended",\n      top_k: 8,\n      hydrate_evidence: true,\n    }),\n  });\n  if (!res.ok) throw new Error(await res.text());\n  return res.json();\n}` },
+              { label: 'Ingest & Subscribe SSE', code: `// Register & sync a local or cloud data source\nawait fetch("${origin}/v1/sources", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify({\n    bucket: "${bucket}",\n    name: "Docs",\n    source_uri: "./docs",\n    storage_mode: "reference",\n    watch_enabled: true,\n    sync_now: true,\n  }),\n});\n\n// Stream live job & recall events\nconst events = new EventSource("${origin}/v1/events");\nevents.addEventListener("job_log", (e) => console.log(JSON.parse(e.data)));` },
+            ])}
+          `,
+        },
+        {
+          id: 'rest-api',
+          group: 'Libraries & API',
+          title: 'HTTP REST & SSE API Reference',
+          keywords: 'api rest endpoints http v1 recall sources jobs distill events sse',
+          lead: `Full HTTP/JSON interface served at ${origin}/v1 with CORS enabled and optional Bearer authentication.`,
+          body: () => `
+            <h3>Core Endpoints</h3>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/health</code><span class="muted-2">Server status, store ID, epoch, embedder, and version.</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/stats</code><span class="muted-2">Store counts, recall hits, CAS pack bytes, and catalog size.</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/recall</code><span class="muted-2">Hybrid BM25 + vector + graph recall (<code>blended</code>, <code>derived_then_ingested</code>, <code>derived_only</code>, <code>ingested_only</code>).</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/objects</code><span class="muted-2">Upload a single document (UTF-8 or base64 binary like PDF/DOCX/image).</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/objects/{bucket}/{key}</code><span class="muted-2">Fetch raw bytes or <code>?extracted=true</code> text, with <code>X-Ruminex-Drift</code> header.</span></div>
+            <div class="doc-endpoint"><span class="http-pill DELETE">DELETE</span><code>/v1/objects/{bucket}/{key}</code><span class="muted-2">Remove object from active recall and mark dependent Derived statements stale.</span></div>
+
+            <h3>Data Sources, Jobs &amp; Distill</h3>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/sources</code><span class="muted-2">List registered local &amp; cloud data sources with watch status.</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/sources</code><span class="muted-2">Register a new source (with optional <code>watch_enabled</code> &amp; <code>sync_now</code>).</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/sources/{id}/sync</code><span class="muted-2">Trigger incremental sync + Policy #1 delete reconciliation.</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/jobs</code><span class="muted-2">List active running jobs (with live logs) + persisted job history.</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/distill/preview</code><span class="muted-2">Dry-run hot chunk grouping &amp; token estimate (0 LLM calls).</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/distill/run</code><span class="muted-2">Run a Distill pass on a bucket.</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/distill/schedules</code><span class="muted-2">List / create / update / run unified schedules (<code>distill</code>, <code>ingest</code>, <code>verify</code>, <code>compact</code>).</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/events</code><span class="muted-2">Server-Sent Events (SSE) stream of live recall, ingest, and job log events.</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/snapshot/export</code><span class="muted-2">Download a portable single-file <code>.rmx</code> backup (restore via <code>POST /v1/snapshot/import</code>).</span></div>
+
+            <h3>Example: Recall Request</h3>
+            ${docCodeBlock('curl', `curl -s ${origin}/v1/recall \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "bucket": "${bucket}",\n    "query": "How do retries work?",\n    "tier_policy": "blended",\n    "top_k": 8,\n    "hydrate_evidence": true\n  }'`)}
+          `,
+        },
+        {
+          id: 'mcp',
+          group: 'Agent Integrations',
+          title: 'MCP (Claude, Cursor, Windsurf)',
+          keywords: 'mcp model context protocol claude desktop cursor windsurf agent tools stdio',
+          lead: 'Give Claude Desktop, Cursor, Windsurf, or any MCP client native persistent memory over stdio in 30 seconds.',
+          actions: [
+            { label: 'Copy MCP Config in Settings', run: () => openSettings('access') },
+          ],
+          body: () => `
+            <h3>Add Ruminex to your MCP client</h3>
+            <p>Paste this block into <code>claude_desktop_config.json</code> or Cursor's <code>.cursor/mcp.json</code>. Use an absolute path for <code>--path</code> so every IDE workspace shares the exact same store (or omit <code>--path</code> to use <code>$RUMINEX_STORE_PATH</code>).</p>
+            ${docCodeBlock([
+              { label: 'Claude Desktop / Cursor JSON', code: JSON.stringify({
+                mcpServers: {
+                  ruminex: {
+                    command: 'ruminex',
+                    args: ['mcp', '--path', '/abs/path/to/ruminex_store', '--bucket', bucket],
+                  },
+                },
+              }, null, 2) },
+              { label: 'Test Locally', code: `# Run the stdio MCP server directly\nruminex mcp --bucket ${bucket}` },
+            ])}
+            <h3>Exposed MCP Tools</h3>
+            <div class="doc-table-wrap">
+              <table class="doc-table">
+                <thead><tr><th>Tool</th><th>Purpose</th></tr></thead>
+                <tbody>
+                  <tr><td><code>memory_recall</code></td><td>Hybrid BM25 + vector + graph recall with exact Core citations.</td></tr>
+                  <tr><td><code>memory_remember</code></td><td>Store a new fact, preference, or document directly into memory.</td></tr>
+                  <tr><td><code>memory_expand</code></td><td>Read surrounding context chunks around any cited span.</td></tr>
+                  <tr><td><code>memory_stats</code></td><td>Inspect store health, bucket counts, and current epoch.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          `,
+        },
+        {
+          id: 'proxy',
+          group: 'Agent Integrations',
+          title: 'OpenAI-Compatible Memory Proxy',
+          keywords: 'proxy openai ollama base_url chat completions auto inject memory',
+          lead: 'Drop-in local proxy that intercepts /v1/chat/completions, injects relevant Ruminex memory, and forwards to Ollama, OpenAI, or vLLM.',
+          body: () => `
+            <h3>Start the Memory Proxy</h3>
+            <p>Start <code>ruminex proxy</code> on port <code>7421</code> and point any OpenAI SDK client at <code>http://127.0.0.1:7421/v1</code>. Every prompt automatically retrieves top-K memory context and optionally logs turns back into Ruminex.</p>
+            ${docCodeBlock([
+              { label: 'Start Proxy (Ollama)', code: `ruminex proxy \\\n  --bind 127.0.0.1:7421 \\\n  --upstream http://127.0.0.1:11434/v1 \\\n  --bucket ${bucket} \\\n  --top-k 8` },
+              { label: 'Use with OpenAI Python SDK', code: `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="http://127.0.0.1:7421/v1",\n    api_key="ollama", # forwarded to upstream\n)\nresp = client.chat.completions.create(\n    model="llama3.2:latest",\n    messages=[{"role": "user", "content": "What is our refund policy?"}],\n)\nprint(resp.choices[0].message.content)` },
+            ])}
+          `,
+        },
+        {
+          id: 'security',
+          group: 'Production & Ops',
+          title: 'Security & Hardening',
+          keywords: 'security token auth bearer fs-root disable-fs-browse production docker',
+          lead: 'Lock down authentication, multi-tenant scopes, and local filesystem browsing before exposing Ruminex beyond localhost.',
+          actions: [
+            { label: 'Token Settings', run: () => openSettings('access') },
+          ],
+          body: () => `
+            <h3>Production Server Flags</h3>
+            ${docCodeBlock([
+              { label: 'Hardened Serve', code: `ruminex serve \\\n  --path /var/lib/ruminex/store \\\n  --bind 0.0.0.0:7420 \\\n  --token "$RUMINEX_MASTER_TOKEN" \\\n  --fs-root /var/lib/ruminex/ingest \\\n  --workers 8` },
+              { label: 'Public / API-Only Mode', code: `# Disable local filesystem browser completely for untrusted networks\nruminex serve \\\n  --bind 0.0.0.0:7420 \\\n  --token "$RUMINEX_MASTER_TOKEN" \\\n  --disable-fs-browse \\\n  --ui false` },
+              { label: 'Scoped Multi-Tenant Keys', code: `export RUMINEX_API_KEYS="tok_readonly:read:default,tok_writer:write:*"\nruminex serve --bind 0.0.0.0:7420` },
+            ])}
+            <div class="doc-callout warn">
+              <strong>Checklist before public binding:</strong> Always set <code>--token</code> (or <code>RUMINEX_API_KEYS</code>), restrict browsing with <code>--fs-root</code> or <code>--disable-fs-browse</code>, and terminate TLS behind a reverse proxy (Caddy, Nginx, or Cloudflare Tunnel).
+            </div>
+          `,
+        },
+        {
+          id: 'backup',
+          group: 'Production & Ops',
+          title: 'Backup & Restore (.rmx)',
+          keywords: 'backup restore snapshot export import rmx blake3 verify compact',
+          lead: 'Export your entire store — Core metadata, Derived statements, lineage edges, and CAS packs — into a single BLAKE3-verified .rmx archive.',
+          actions: [
+            { label: 'Maintenance & Backup', primary: true, run: () => openSettings('maintenance') },
+          ],
+          body: () => `
+            <h3>Export, Restore &amp; Integrity Verification</h3>
+            ${docCodeBlock([
+              { label: 'CLI', code: `# Export a portable single-file snapshot\nruminex snapshot --output backup-2026.rmx\n\n# Restore into a fresh directory\nruminex restore --path ./restored_store --input backup-2026.rmx\n\n# Verify every BLAKE3 checksum & analyze compaction\nruminex verify\nruminex compact` },
+              { label: 'curl (HTTP)', code: `# Download .rmx archive\ncurl -s ${origin}/v1/snapshot/export -o ruminex-backup.rmx\n\n# Restore via HTTP\ncurl -s -X POST ${origin}/v1/snapshot/import --data-binary @ruminex-backup.rmx` },
+            ])}
+            <p>You can also schedule automated <code>verify</code> and <code>compact</code> jobs from <strong>Settings → Schedules</strong> and download/upload <code>.rmx</code> snapshots directly from <strong>Settings → Maintenance &amp; Backup</strong>.</p>
+          `,
+        },
+      ];
+    }
+
+    function renderDocs() {
+      const catalog = getDocsCatalog();
+      const q = (state.docsFilter || '').trim().toLowerCase();
+      const filtered = q
+        ? catalog.filter((s) =>
+            s.title.toLowerCase().includes(q)
+            || s.group.toLowerCase().includes(q)
+            || (s.keywords || '').toLowerCase().includes(q)
+            || (s.lead || '').toLowerCase().includes(q)
+          )
+        : catalog;
+
+      // Group sidebar sections preserving order
+      const groups = [];
+      const byGroup = new Map();
+      for (const s of filtered) {
+        if (!byGroup.has(s.group)) {
+          const arr = [];
+          byGroup.set(s.group, arr);
+          groups.push({ name: s.group, items: arr });
+        }
+        byGroup.get(s.group).push(s);
+      }
+
+      const navHost = $('docs-nav-host');
+      if (navHost) {
+        navHost.innerHTML = groups.length
+          ? groups.map((g) => `
+              <div class="docs-group">
+                <div class="docs-group-label">${esc(g.name)}</div>
+                ${g.items.map((item) => `
+                  <button class="docs-nav-btn ${state.docSection === item.id ? 'active' : ''}" data-doc-id="${esc(item.id)}">
+                    <span>${esc(item.title)}</span>
+                  </button>
+                `).join('')}
+              </div>
+            `).join('')
+          : '<div class="empty mono" style="padding:14px 8px;">No matching topics.</div>';
+
+        navHost.querySelectorAll('[data-doc-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.docSection = btn.dataset.docId;
+            renderDocs();
+            try { window.history.replaceState(null, '', `/docs#${state.docSection}`); } catch {}
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        });
+      }
+
+      const idx = Math.max(0, catalog.findIndex((s) => s.id === state.docSection));
+      const sec = catalog[idx] || catalog[0];
+      state.docSection = sec.id;
+      const prev = idx > 0 ? catalog[idx - 1] : null;
+      const next = idx < catalog.length - 1 ? catalog[idx + 1] : null;
+
+      const actionsHtml = (sec.actions || []).length
+        ? `<div class="docs-actions">${sec.actions.map((a, i) => `<button class="pill ${a.primary ? 'primary' : ''}" data-doc-act="${i}">${esc(a.label)}</button>`).join('')}</div>`
+        : '';
+
+      const pagerHtml = `
+        <div class="doc-pager">
+          ${prev
+            ? `<button class="doc-pager-btn prev" data-doc-jump="${esc(prev.id)}"><span class="doc-pager-dir">← Previous</span><span class="doc-pager-name">${esc(prev.title)}</span></button>`
+            : '<div></div>'}
+          ${next
+            ? `<button class="doc-pager-btn next" data-doc-jump="${esc(next.id)}"><span class="doc-pager-dir">Next →</span><span class="doc-pager-name">${esc(next.title)}</span></button>`
+            : '<div></div>'}
+        </div>
+      `;
+
+      const host = $('docs-article-host');
+      if (!host) return;
+      host.innerHTML = `
+        <div class="docs-breadcrumb">${esc(sec.group)} / ${esc(sec.title)}</div>
+        <div class="docs-hero-head">
+          <div>
+            <h1 class="docs-title">${esc(sec.title)}</h1>
+            <p class="docs-lead">${esc(sec.lead)}</p>
+          </div>
+          ${actionsHtml}
+        </div>
+        <div class="docs-body">${sec.body()}</div>
+        ${pagerHtml}
+      `;
+
+      // Bind quick actions
+      host.querySelectorAll('[data-doc-act]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const act = (sec.actions || [])[+btn.dataset.docAct];
+          if (act && act.run) act.run();
+        });
+      });
+
+      // Bind Prev/Next navigation
+      host.querySelectorAll('[data-doc-jump]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.docSection = btn.dataset.docJump;
+          renderDocs();
+          try { window.history.replaceState(null, '', `/docs#${state.docSection}`); } catch {}
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      // Bind multi-language code tabs
+      host.querySelectorAll('.doc-code-tab').forEach((tabBtn) => {
+        tabBtn.addEventListener('click', () => {
+          const dcb = tabBtn.dataset.dcb;
+          const tIdx = tabBtn.dataset.idx;
+          host.querySelectorAll(`.doc-code-tab[data-dcb="${dcb}"]`).forEach((b) => b.classList.toggle('active', b === tabBtn));
+          host.querySelectorAll(`pre[data-dcb-pane="${dcb}"]`).forEach((p) => {
+            p.style.display = p.dataset.idx === tIdx ? '' : 'none';
+          });
+        });
+      });
+
+      // Bind 1-click Copy buttons
+      host.querySelectorAll('[data-dcb-copy]').forEach((copyBtn) => {
+        copyBtn.addEventListener('click', async () => {
+          const dcb = copyBtn.dataset.dcbCopy;
+          const activePre = Array.from(host.querySelectorAll(`pre[data-dcb-pane="${dcb}"]`))
+            .find((p) => p.style.display !== 'none') || host.querySelector(`pre[data-dcb-pane="${dcb}"]`);
+          if (!activePre) return;
+          try {
+            await navigator.clipboard.writeText(activePre.textContent);
+            copyBtn.textContent = 'Copied ✓';
+            setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
+          } catch {}
+        });
+      });
+    }
+
+    if ($('docs-filter-input')) {
+      $('docs-filter-input').addEventListener('input', (e) => {
+        state.docsFilter = e.target.value;
+        renderDocs();
+      });
+    }
+
     applyTheme(state.theme);
     renderRecentSearches();
     connectEventStream();
     refreshAll();
+    if (window.location.pathname === '/docs' || window.location.hash.startsWith('#docs')) {
+      const hashSec = window.location.hash.replace(/^#(?:docs\/?)?/, '').trim();
+      if (hashSec) state.docSection = hashSec;
+      switchTab('docs');
+    }
 
     /* ==================== KEYBOARD NAVIGATION, DRAG-DROP, PREVIEW, PRESETS ==================== */
     document.addEventListener('keydown', (e) => {
