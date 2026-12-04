@@ -7,7 +7,7 @@
   <title>ruminex</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
     :root {
       --canvas: #F8FAFC;
@@ -32,7 +32,7 @@
       --danger: #DC2626;
       --danger-soft: #FEF2F2;
 
-      --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
       --radius: 12px;
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -811,12 +811,46 @@
     .search-stage:not(.is-home) .split-search.has-doc {
       max-width: none;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-      gap: 18px;
+      grid-template-columns: var(--split-left, 48%) 16px minmax(0, 1fr);
+      gap: 0;
       align-items: start;
     }
     #search-inspector { display: none; }
+    .split-search > .split-resizer { display: none; }
+    .split-search.has-doc > .split-resizer { display: flex; }
     .split-search.has-doc #search-inspector { display: block; }
+
+    .split-resizer {
+      align-self: stretch;
+      min-height: 160px;
+      cursor: col-resize;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      user-select: none;
+      touch-action: none;
+      position: relative;
+    }
+    .split-resizer::after {
+      content: "";
+      position: sticky;
+      top: 46vh;
+      width: 3px;
+      height: 44px;
+      border-radius: 99px;
+      background: var(--border);
+      transition: background 0.14s ease, width 0.14s ease, height 0.14s ease;
+    }
+    .split-resizer:hover::after,
+    .split-resizer.dragging::after {
+      width: 4px;
+      height: 60px;
+      background: var(--derived);
+    }
+    body.is-resizing, body.is-resizing * {
+      cursor: col-resize !important;
+      user-select: none !important;
+    }
 
     .hit-card {
       background: var(--surface);
@@ -882,7 +916,30 @@
     .falling-leaf { animation: leafFloat 5.5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; cursor: pointer; }
     .graph-legend { display: flex; align-items: center; gap: 16px; margin-top: 10px; font-family: var(--mono); font-size: 11px; color: var(--ink-3); flex-wrap: wrap; }
 
-    .master-detail { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .master-detail {
+      display: grid;
+      grid-template-columns: var(--split-left, 360px) 16px minmax(0, 1fr);
+      gap: 0;
+      align-items: start;
+    }
+    .master-detail.panel-hidden {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .master-detail.panel-hidden > .split-resizer,
+    .master-detail.panel-hidden > .sticky-panel {
+      display: none !important;
+    }
+    .master-detail.panel-hidden .core-cards-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    @media (max-width: 960px) {
+      .master-detail,
+      .search-stage:not(.is-home) .split-search.has-doc {
+        grid-template-columns: 1fr !important;
+        gap: 14px;
+      }
+      .split-resizer { display: none !important; }
+    }
 
     .list-row {
       padding: 11px 13px;
@@ -1291,6 +1348,7 @@
 
         <div class="split-search" id="search-results-grid">
           <div id="search-hits"></div>
+          <div class="split-resizer" id="search-resizer" title="Drag to resize · Double-click to reset"></div>
           <div class="card sticky-panel" id="search-inspector">
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
               <div class="kicker" id="search-inspector-title" style="margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Document</div>
@@ -1333,7 +1391,13 @@
             </div>
           </div>
         </div>
-        <button class="pill primary" id="derived-distill-btn">Distill</button>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="pill" id="derived-panel-toggle" style="display:none;" title="Hide or show statement detail panel">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+            <span>Hide Panel</span>
+          </button>
+          <button class="pill primary" id="derived-distill-btn">Distill</button>
+        </div>
       </div>
 
       <div id="derived-graph-pane">
@@ -1355,8 +1419,9 @@
       </div>
 
       <div id="derived-list-pane" style="display:none;">
-        <div class="master-detail">
+        <div class="master-detail" id="derived-split">
           <div class="derived-list-box" id="derived-list" style="max-height:620px; overflow-y:auto;"></div>
+          <div class="split-resizer" id="derived-resizer" title="Drag to resize · Double-click to reset"></div>
           <div class="card sticky-panel" id="derived-detail">
             <div class="kicker">Statement</div>
             <div class="empty">Select a statement.</div>
@@ -1385,13 +1450,18 @@
           <span class="mono muted" id="cas-pack-meta" style="font-size:11px;"></span>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <input id="core-search-input" type="text" placeholder="Filter chunks…" style="width:220px;" />
+          <input id="core-search-input" type="text" placeholder="Filter chunks…" style="width:200px;" />
+          <button class="pill" id="core-panel-toggle" title="Hide or show chunk detail panel">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+            <span>Hide Panel</span>
+          </button>
           <button class="pill primary" id="open-ingest-btn">+ Ingest</button>
         </div>
       </div>
 
-      <div class="master-detail">
+      <div class="master-detail" id="core-split">
         <div class="chunk-stream" id="core-chunk-list"></div>
+        <div class="split-resizer" id="core-resizer" title="Drag to resize · Double-click to reset"></div>
         <div class="card sticky-panel" id="core-chunk-detail">
           <div class="kicker">Chunk</div>
           <div class="empty">Select a chunk.</div>
@@ -2148,7 +2218,7 @@
           <text x="0" y="3" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600" fill="${tc.derived}">DERIVED · ${esc(dLabel)} (${dPct.toFixed(0)}%)</text>
         </g>
         <text x="${cx}" y="${cy - 14}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600" letter-spacing="0.08em" fill="${tc.ink2}">CORE</text>
-        <text x="${cx}" y="${cy + 10}" text-anchor="middle" font-family="Plus Jakarta Sans, sans-serif" font-size="22" font-weight="700" fill="${tc.ink}">${esc(cLabel)}</text>
+        <text x="${cx}" y="${cy + 10}" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="22" font-weight="700" fill="${tc.ink}">${esc(cLabel)}</text>
         <text x="${cx}" y="${cy + 26}" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10" fill="${tc.ink3}">${cPct.toFixed(0)}%</text>
       `;
 
@@ -2196,7 +2266,7 @@
         <rect x="4" y="14" width="300" height="14" rx="7" fill="${tc.coreSoft}"/>
         <rect x="4" y="14" width="${pruneW.toFixed(1)}" height="14" rx="7" fill="${tc.derivedTrack}"/>
         <rect x="${(4 + pruneW).toFixed(1)}" y="14" width="${scanW.toFixed(1)}" height="14" rx="7" fill="${tc.core}"/>
-        <text x="4" y="50" font-family="Plus Jakarta Sans, sans-serif" font-size="18" font-weight="700" fill="${tc.ink}">${ratio.toFixed(0)}%</text>
+        <text x="4" y="50" font-family="DM Sans, sans-serif" font-size="18" font-weight="700" fill="${tc.ink}">${ratio.toFixed(0)}%</text>
         <text x="58" y="49" font-family="JetBrains Mono, monospace" font-size="11" fill="${tc.ink3}">pruned before exact rank</text>
       `;
       $('funnel-sub').textContent = `${pruned.toLocaleString()} skipped · ${scanned.toLocaleString()} scored`;
@@ -2605,6 +2675,7 @@
       $('derived-graph-pane').style.display = v === 'graph' ? 'block' : 'none';
       $('derived-list-pane').style.display = v === 'list' ? 'block' : 'none';
       $('derived-graph-tools').style.display = v === 'graph' ? 'inline-flex' : 'none';
+      if ($('derived-panel-toggle')) $('derived-panel-toggle').style.display = v === 'list' ? 'inline-flex' : 'none';
       if (v === 'graph') renderMemoryGraph();
       else renderDerivedList();
       if (state.selectedMemoryId) loadDerivedDetail(state.selectedMemoryId);
@@ -2663,6 +2734,7 @@
       $('derived-list').querySelectorAll('.derived-list-row').forEach((el) => {
         el.addEventListener('click', () => {
           state.selectedMemoryId = el.dataset.mid;
+          if ($('derived-split').classList.contains('panel-hidden')) setPanelHidden('derived', false);
           renderDerivedList();
           renderMemoryGraph();
           loadDerivedDetail(el.dataset.mid);
@@ -2676,7 +2748,7 @@
       const g = state.graph;
       const svgEl = $('memory-graph-svg');
       if (!g || !g.nodes.length) {
-        svgEl.innerHTML = '<text x="480" y="182" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="13" fill="#838E88">Run Distill to build the Derived graph.</text>';
+        svgEl.innerHTML = '<text x="480" y="182" text-anchor="middle" font-family="DM Sans" font-size="13" fill="#838E88">Run Distill to build the Derived graph.</text>';
         return;
       }
 
@@ -2817,7 +2889,7 @@
               <circle cx="${pt.x}" cy="${pt.y}" r="${ringR}" fill="none" stroke="${tc.derived}" stroke-width="2.2" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOff.toFixed(1)}" transform="rotate(-90 ${pt.x} ${pt.y})"/>
               <circle cx="${pt.x}" cy="${pt.y}" r="${r}" fill="${tc.surface}" stroke="${tc.border}" stroke-width="1"/>
               <text x="${pt.x}" y="${pt.y + 4}" text-anchor="middle" font-family="JetBrains Mono" font-size="10.5" font-weight="600" fill="${tc.derived}">${n.hits}</text>
-              <text x="${pt.x}" y="${pt.y + ringR + 15}" text-anchor="middle" font-family="Plus Jakarta Sans" font-size="10.5" font-weight="600" fill="${tc.ink}">${esc(shortT)}</text>
+              <text x="${pt.x}" y="${pt.y + ringR + 15}" text-anchor="middle" font-family="DM Sans" font-size="10.5" font-weight="600" fill="${tc.ink}">${esc(shortT)}</text>
             </g>
           `;
         } else if (pt.zone === 'fading' || pt.zone === 'shed') {
@@ -2963,6 +3035,7 @@
               ${m && !m.retired
                 ? `<button class="pill danger" id="shed-mem-btn">Shed</button>`
                 : `<button class="pill soft-derived" id="restore-mem-btn">Restore</button>`}
+              ${state.derivedViewMode === 'list' ? `<button class="pill icon-only" id="close-derived-panel-btn" title="Hide side panel" aria-label="Hide side panel">×</button>` : ''}
             </div>
           </div>
 
@@ -3049,6 +3122,8 @@
           await refreshAll();
           loadDerivedDetail(memoryId);
         });
+        const closeDerBtn = host.querySelector('#close-derived-panel-btn');
+        if (closeDerBtn) closeDerBtn.addEventListener('click', () => setPanelHidden('derived', true));
         host.querySelectorAll('.link-jump').forEach((b) => {
           b.addEventListener('click', () => {
             state.selectedMemoryId = b.dataset.mid;
@@ -3231,6 +3306,7 @@
       $('core-chunk-list').querySelectorAll('[data-sid]').forEach((el) => {
         el.addEventListener('click', () => {
           state.selectedChunkId = el.dataset.sid;
+          if ($('core-split').classList.contains('panel-hidden')) setPanelHidden('core', false);
           renderChunkList();
           loadChunkDetail(el.dataset.sid);
         });
@@ -3258,13 +3334,18 @@
                 ${c.is_distilled ? '<span class="badge derived">distilled</span>' : ''}
               </div>
             </div>
-            <button class="pill" id="chunk-expand-btn">± Context</button>
+            <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+              <button class="pill" id="chunk-expand-btn">± Context</button>
+              <button class="pill icon-only" id="close-core-panel-btn" title="Hide side panel" aria-label="Hide side panel">×</button>
+            </div>
           </div>
           ${metaTags ? `<div class="entity-row" style="margin-bottom:12px;">${metaTags}</div>` : ''}
           <div id="chunk-body-wrap">
             <div class="raw-box">${highlightBytes(raw, c.byte_start, c.byte_end, c.hit_count >= 2 && !c.is_distilled ? 'hl-fading' : 'hl-derived')}</div>
           </div>
         `;
+
+        if ($('close-core-panel-btn')) $('close-core-panel-btn').addEventListener('click', () => setPanelHidden('core', true));
 
         $('chunk-expand-btn').addEventListener('click', async () => {
           $('chunk-body-wrap').innerHTML = '<div class="empty mono">Expanding…</div>';
@@ -4065,6 +4146,77 @@ console.log(hits);`,
       $('emb-url').value = 'https://api.openai.com/v1';
       $('emb-model').value = 'text-embedding-3-small';
     });
+
+    /* ==================== DRAGGABLE VERTICAL SPLITTERS & HIDEABLE SIDE PANELS ==================== */
+    function initSplitResizer(containerId, resizerId, storageKey, defaultWidth) {
+      const container = $(containerId);
+      const resizer = $(resizerId);
+      if (!container || !resizer) return;
+      const saved = localStorage.getItem(storageKey);
+      if (saved) container.style.setProperty('--split-left', saved);
+
+      resizer.addEventListener('dblclick', () => {
+        container.style.setProperty('--split-left', defaultWidth);
+        localStorage.removeItem(storageKey);
+      });
+
+      resizer.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        resizer.classList.add('dragging');
+        document.body.classList.add('is-resizing');
+        const rect = container.getBoundingClientRect();
+        const onMove = (ev) => {
+          const minPx = 220;
+          const maxPx = Math.max(minPx + 80, rect.width - 280);
+          const next = Math.max(minPx, Math.min(maxPx, ev.clientX - rect.left - 8));
+          const val = `${Math.round(next)}px`;
+          container.style.setProperty('--split-left', val);
+          localStorage.setItem(storageKey, val);
+        };
+        const onUp = () => {
+          resizer.classList.remove('dragging');
+          document.body.classList.remove('is-resizing');
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
+
+    initSplitResizer('core-split', 'core-resizer', 'ruminex_split_core', '360px');
+    initSplitResizer('derived-split', 'derived-resizer', 'ruminex_split_derived', '360px');
+    initSplitResizer('search-results-grid', 'search-resizer', 'ruminex_split_search', '48%');
+
+    function setPanelHidden(which, hidden) {
+      const splitId = which === 'core' ? 'core-split' : 'derived-split';
+      const btnId = which === 'core' ? 'core-panel-toggle' : 'derived-panel-toggle';
+      const split = $(splitId);
+      const btn = $(btnId);
+      if (!split) return;
+      split.classList.toggle('panel-hidden', hidden);
+      localStorage.setItem(`ruminex_panel_hidden_${which}`, hidden ? '1' : '0');
+      if (btn) {
+        const span = btn.querySelector('span');
+        if (span) span.textContent = hidden ? 'Show Panel' : 'Hide Panel';
+        btn.classList.toggle('soft-derived', hidden);
+      }
+    }
+
+    if ($('core-panel-toggle')) {
+      $('core-panel-toggle').addEventListener('click', () => {
+        const isHidden = $('core-split').classList.contains('panel-hidden');
+        setPanelHidden('core', !isHidden);
+      });
+    }
+    if ($('derived-panel-toggle')) {
+      $('derived-panel-toggle').addEventListener('click', () => {
+        const isHidden = $('derived-split').classList.contains('panel-hidden');
+        setPanelHidden('derived', !isHidden);
+      });
+    }
+    setPanelHidden('core', localStorage.getItem('ruminex_panel_hidden_core') === '1');
+    setPanelHidden('derived', localStorage.getItem('ruminex_panel_hidden_derived') === '1');
   </script>
 </body>
 </html>
