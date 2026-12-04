@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "ruminex"
-version = "1.2.3"
+version = "1.2.4"
 description = "Local-first, Rust-backed tiered agentic memory and hybrid retrieval engine"
 readme = "README.md"
 license = { text = "Apache-2.0" }

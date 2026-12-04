@@ -37,6 +37,10 @@ pub struct ServerConfig {
     pub workers: usize,
     pub token: Option<String>,
     pub enable_ui: bool,
+    /// Optional root directory jail for `/v1/fs/browse` and local file browsing.
+    pub fs_root: Option<std::path::PathBuf>,
+    /// When true, `/v1/fs/browse` returns `403 Forbidden` (recommended for untrusted public hosts).
+    pub disable_fs_browse: bool,
 }
 
 impl Default for ServerConfig {
@@ -46,6 +50,8 @@ impl Default for ServerConfig {
             workers: 4,
             token: None,
             enable_ui: true,
+            fs_root: None,
+            disable_fs_browse: false,
         }
     }
 }
@@ -199,6 +205,8 @@ pub struct AppState {
     webhook_url: Option<String>,
     token: Option<String>,
     ui_enabled: bool,
+    fs_root: Option<std::path::PathBuf>,
+    disable_fs_browse: bool,
 }
 
 impl AppState {
@@ -336,6 +344,25 @@ impl AppState {
     }
 
     pub fn new(store: Arc<MemoryStore>, token: Option<String>, ui_enabled: bool) -> Self {
+        let fs_root = std::env::var("RUMINEX_FS_ROOT")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from);
+        let disable_fs_browse = std::env::var("RUMINEX_DISABLE_FS_BROWSE")
+            .ok()
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        Self::with_fs_policy(store, token, ui_enabled, fs_root, disable_fs_browse)
+    }
+
+    pub fn with_fs_policy(
+        store: Arc<MemoryStore>,
+        token: Option<String>,
+        ui_enabled: bool,
+        fs_root: Option<std::path::PathBuf>,
+        disable_fs_browse: bool,
+    ) -> Self {
         let (writer_tx, mut writer_rx) = mpsc::channel::<WriteCmd>(1024);
         let (events_tx, _) = broadcast::channel::<ServerEvent>(256);
         let (watch_reload_tx, _) = broadcast::channel::<()>(32);
@@ -531,6 +558,8 @@ impl AppState {
             webhook_url,
             token,
             ui_enabled,
+            fs_root,
+            disable_fs_browse,
         }
     }
 }
@@ -655,7 +684,13 @@ pub fn run_server_blocking(
             "ruminex server listening on http://{local_addr} (workers={}, ui={})",
             config.workers, config.enable_ui
         );
-        let state = AppState::new(store, config.token, config.enable_ui);
+        let state = AppState::with_fs_policy(
+            store,
+            config.token,
+            config.enable_ui,
+            config.fs_root,
+            config.disable_fs_browse,
+        );
         spawn_distill_scheduler(state.clone());
         spawn_source_watcher(state.clone());
         let app = build_router(state);
@@ -2411,7 +2446,22 @@ struct FsBrowseEntry {
     modified_ms: i64,
 }
 
-async fn handle_fs_browse(Query(q): Query<FsBrowseQuery>) -> Response {
+async fn handle_fs_browse(
+    State(state): State<AppState>,
+    Query(q): Query<FsBrowseQuery>,
+) -> Response {
+    if state.disable_fs_browse {
+        return error_response(
+            StatusCode::FORBIDDEN,
+            "local filesystem browsing is disabled on this server (--disable-fs-browse)",
+        );
+    }
+
+    let jail_root = state
+        .fs_root
+        .as_ref()
+        .and_then(|r| r.canonicalize().ok().or_else(|| Some(r.clone())));
+
     let target = q
         .path
         .as_deref()
@@ -2429,16 +2479,34 @@ async fn handle_fs_browse(Query(q): Query<FsBrowseQuery>) -> Response {
             }
             std::path::PathBuf::from(s)
         })
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
+        .unwrap_or_else(|| {
+            jail_root
+                .clone()
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")))
+        });
 
-    match tokio::task::spawn_blocking(move || -> std::result::Result<serde_json::Value, String> {
-        let canonical = target.canonicalize().map_err(|e| format!("cannot access {}: {e}", target.display()))?;
-        if !canonical.is_dir() {
-            return Err(format!("not a directory: {}", canonical.display()));
+    match tokio::task::spawn_blocking(move || -> std::result::Result<serde_json::Value, (StatusCode, String)> {
+        let canonical = target
+            .canonicalize()
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("cannot access {}: {e}", target.display())))?;
+        if let Some(ref root) = jail_root {
+            if !canonical.starts_with(root) {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    format!("access denied: path outside allowed fs_root ({})", root.display()),
+                ));
+            }
         }
-        let parent = canonical.parent().map(|p| p.to_string_lossy().to_string());
+        if !canonical.is_dir() {
+            return Err((StatusCode::BAD_REQUEST, format!("not a directory: {}", canonical.display())));
+        }
+        let parent = canonical
+            .parent()
+            .filter(|p| jail_root.as_ref().map_or(true, |r| p.starts_with(r)))
+            .map(|p| p.to_string_lossy().to_string());
         let mut entries = Vec::new();
-        let read_dir = std::fs::read_dir(&canonical).map_err(|e| format!("read_dir failed: {e}"))?;
+        let read_dir = std::fs::read_dir(&canonical)
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("read_dir failed: {e}")))?;
         for item in read_dir.flatten() {
             let name = item.file_name().to_string_lossy().to_string();
             if name.starts_with('.') {
@@ -2471,10 +2539,18 @@ async fn handle_fs_browse(Query(q): Query<FsBrowseQuery>) -> Response {
                 .cmp(&a.is_dir)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
-        let home = std::env::var("HOME").ok();
-        let cwd = std::env::current_dir()
-            .ok()
-            .map(|p| p.to_string_lossy().to_string());
+        let home = if jail_root.is_some() {
+            jail_root.as_ref().map(|r| r.to_string_lossy().to_string())
+        } else {
+            std::env::var("HOME").ok()
+        };
+        let cwd = if jail_root.is_some() {
+            jail_root.as_ref().map(|r| r.to_string_lossy().to_string())
+        } else {
+            std::env::current_dir()
+                .ok()
+                .map(|p| p.to_string_lossy().to_string())
+        };
         Ok(serde_json::json!({
             "path": canonical.to_string_lossy().to_string(),
             "parent": parent,
@@ -2486,7 +2562,7 @@ async fn handle_fs_browse(Query(q): Query<FsBrowseQuery>) -> Response {
     .await
     {
         Ok(Ok(val)) => Json(val).into_response(),
-        Ok(Err(msg)) => error_response(StatusCode::BAD_REQUEST, &msg),
+        Ok(Err((code, msg))) => error_response(code, &msg),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }

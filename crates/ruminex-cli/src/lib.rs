@@ -117,6 +117,12 @@ enum Commands {
         embedder_dim: Option<usize>,
         #[arg(long)]
         embedder_api_key: Option<String>,
+        /// Restrict UI/API local folder browsing (`/v1/fs/browse`) to this root directory
+        #[arg(long)]
+        fs_root: Option<PathBuf>,
+        /// Disable `/v1/fs/browse` completely (recommended for untrusted public hosts)
+        #[arg(long, default_value_t = false)]
+        disable_fs_browse: bool,
     },
     /// Run a native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
     Mcp {
@@ -561,6 +567,8 @@ fn execute(cli: Cli) -> Result<(), String> {
             embedder_model,
             embedder_dim,
             embedder_api_key,
+            fs_root,
+            disable_fs_browse,
         } => {
             let store = match embedder_provider.to_ascii_lowercase().as_str() {
                 "local" => {
@@ -609,6 +617,18 @@ fn execute(cli: Cli) -> Result<(), String> {
                     ));
                 }
             };
+            let fs_root = fs_root.or_else(|| {
+                std::env::var("RUMINEX_FS_ROOT")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+            });
+            let disable_fs_browse = disable_fs_browse
+                || std::env::var("RUMINEX_DISABLE_FS_BROWSE")
+                    .ok()
+                    .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+                    .unwrap_or(false);
             run_server_blocking(
                 Arc::new(store),
                 ServerConfig {
@@ -616,6 +636,8 @@ fn execute(cli: Cli) -> Result<(), String> {
                     workers,
                     token,
                     enable_ui: ui,
+                    fs_root,
+                    disable_fs_browse,
                 },
             )
         }

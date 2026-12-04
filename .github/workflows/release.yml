@@ -23,10 +23,10 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             asset: ruminex-linux-x86_64.tar.gz
-          - os: macos-14
+          - os: macos-latest
             target: aarch64-apple-darwin
             asset: ruminex-macos-arm64.tar.gz
-          - os: macos-14
+          - os: macos-latest
             target: x86_64-apple-darwin
             asset: ruminex-macos-x86_64.tar.gz
     runs-on: ${{ matrix.os }}
@@ -57,7 +57,7 @@ jobs:
         include:
           - os: ubuntu-latest
             manylinux: auto
-          - os: macos-14
+          - os: macos-latest
             manylinux: ""
     runs-on: ${{ matrix.os }}
     steps:
@@ -126,25 +126,19 @@ jobs:
   publish-pypi:
     needs: [build-wheels, build-sdist]
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-      - uses: actions/setup-python@v5
+      - name: Publish wheels & sdist directly to PyPI via GitHub Trusted Publishing (OIDC)
+        uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          python-version: "3.12"
-      - name: Publish to PyPI (when PYPI_API_TOKEN is configured)
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
-          if [ -z "$TWINE_PASSWORD" ]; then
-            echo "PYPI_API_TOKEN not set — wheels & sdist attached to GitHub Release. Add PYPI_API_TOKEN in repo secrets to auto-publish to PyPI."
-            exit 0
-          fi
-          python -m pip install --upgrade twine
-          twine upload --skip-existing dist/*
+          packages-dir: dist/
+          skip-existing: true
 
   publish-docker:
     runs-on: ubuntu-latest
