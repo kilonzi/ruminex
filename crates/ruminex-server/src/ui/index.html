@@ -1161,14 +1161,15 @@
         Core
         <span class="nav-count" id="nav-core-count">0</span>
       </button>
-      <button class="nav-tab" data-tab="distill">
-        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M3 12h3M18 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
-        Distill
-      </button>
       <button class="nav-tab" data-tab="derived">
         <svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.3 10.9 15.7 7.1M8.3 13.1 15.7 16.9"/></svg>
         Derived
         <span class="nav-count" id="nav-derived-count">0</span>
+      </button>
+      <button class="nav-tab" data-tab="jobs">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        Jobs
+        <span class="nav-count" id="nav-jobs-count">0</span>
       </button>
     </nav>
 
@@ -1185,6 +1186,7 @@
           <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
         </button>
         <div class="menu-pop" id="more-menu-pop">
+          <button class="menu-item" id="open-schedules-btn"><span>Schedules</span><span class="mono" id="tab-sched-count">0</span></button>
           <button class="menu-item" id="open-embedder-btn"><span>Embedder</span><span class="mono" id="embedder-pill">local</span></button>
           <button class="menu-item" id="open-code-btn"><span>Use in Code</span><span class="mono">MCP / SDK</span></button>
           <button class="menu-item" id="open-verify-btn"><span>Verify Integrity</span><span class="mono">blake3</span></button>
@@ -1379,7 +1381,7 @@
           <div class="seg" id="derived-filter-group">
             <button class="active" data-f="all">All</button>
             <button data-f="active">Active</button>
-            <button data-f="fading">Fading</button>
+            <button data-f="fading">Fading <span class="nav-count" id="q-fading-count">0</span></button>
             <button data-f="shed">Shed</button>
           </div>
           <div id="derived-graph-tools" style="display:inline-flex; align-items:center; gap:8px;">
@@ -1444,7 +1446,7 @@
           </div>
           <div class="seg" id="core-filter-group">
             <button class="active" data-f="all">All</button>
-            <button data-f="hot">Hot</button>
+            <button data-f="hot">Hot <span class="nav-count" id="q-hot-count">0</span></button>
             <button data-f="distilled">Distilled</button>
           </div>
           <span class="mono muted" id="cas-pack-meta" style="font-size:11px;"></span>
@@ -1469,100 +1471,113 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 5: DISTILL ==================== -->
-    <section id="tab-distill" class="view">
+    <!-- ==================== TAB 5: JOBS (UNIFIED INGEST / DISTILL / MAINTENANCE) ==================== -->
+    <section id="tab-jobs" class="view">
       <div class="distill-bar">
-        <div class="seg" id="distill-subtabs">
-          <button class="active" data-sub="history">History</button>
-          <button data-sub="schedules">Schedules <span class="nav-count" id="tab-sched-count">0</span></button>
-          <button data-sub="hot">Hot Core <span class="nav-count" id="q-hot-count">0</span></button>
-          <button data-sub="fading">Fading <span class="nav-count" id="q-fading-count">0</span></button>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div class="seg" id="jobs-filter-group">
+            <button class="active" data-k="all">All</button>
+            <button data-k="ingest">Ingest</button>
+            <button data-k="distill">Distill</button>
+            <button data-k="maintenance">Maintenance</button>
+          </div>
+          <span class="mono muted" id="ds-run-status" style="font-size:11.5px;"></span>
         </div>
 
-        <div style="display:flex; align-items:center; gap:8px;">
-          <button class="pill" id="ds-preview-btn" title="Dry-run preview (0 LLM calls)">Preview</button>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button class="pill" id="jobs-ingest-btn">+ Ingest Folder</button>
+          <button class="pill" id="ds-preview-btn" title="Dry-run Distill preview (0 LLM calls)">Preview Distill</button>
           <button class="pill primary" id="ds-run-btn">Distill Now</button>
+          <button class="pill" id="jobs-panel-toggle" title="Hide or show job detail panel">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg>
+            <span>Hide Panel</span>
+          </button>
         </div>
       </div>
 
-      <!-- Sub-tab 1: Run History -->
-      <div id="distill-pane-history" class="distill-pane active">
-        <div id="distill-live-console" class="distill-console">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <span style="color:var(--derived); font-weight:600;">● Live Distill Stream</span>
-            <button class="pill" id="distill-console-clear" style="padding:2px 8px; font-size:11px;">Hide</button>
-          </div>
-          <div id="distill-console-lines"></div>
+      <div id="distill-live-console" class="distill-console">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span style="color:var(--derived); font-weight:600;">● Live Distill Stream</span>
+          <button class="pill" id="distill-console-clear" style="padding:2px 8px; font-size:11px;">Hide</button>
         </div>
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-            <div class="kicker" style="margin:0;">Run History</div>
-            <span class="mono muted" id="ds-run-status"></span>
-          </div>
-          <div class="table-wrap" id="distill-runs-table"></div>
-        </div>
+        <div id="distill-console-lines"></div>
       </div>
 
-      <!-- Sub-tab 2: Schedules -->
-      <div id="distill-pane-schedules" class="distill-pane">
-        <div class="card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
-            <div class="kicker" style="margin:0;">Distill Schedules</div>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <span class="mono muted" id="ds-status"></span>
-              <button class="pill primary" id="open-schedule-modal-btn">
-                <svg class="icon icon-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-                New Schedule
-              </button>
-            </div>
-          </div>
-          <div class="table-wrap" id="schedules-table"></div>
-          <div class="mono muted" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-soft); font-size:11px;">
-            Extractor configured via <span style="color:var(--ink-2);">.env</span> (<span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_KIND</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_MODEL</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_BASE_URL</span>)
-          </div>
-        </div>
-      </div>
-
-      <!-- Sub-tab 3: Hot Core Queued -->
-      <div id="distill-pane-hot" class="distill-pane">
-        <div class="card">
-          <div class="kicker">Hot Core · Ready to Distill</div>
-          <div id="distill-hot-core"></div>
-        </div>
-      </div>
-
-      <!-- Sub-tab 4: Fading Leaves Queued -->
-      <div id="distill-pane-fading" class="distill-pane">
-        <div class="card">
-          <div class="kicker">Fading Leaves · Queued to Shed</div>
-          <div id="distill-fading-leaves"></div>
+      <div class="master-detail" id="jobs-split">
+        <div class="derived-list-box" id="jobs-list" style="max-height:640px; overflow-y:auto;"></div>
+        <div class="split-resizer" id="jobs-resizer" title="Drag to resize · Double-click to reset"></div>
+        <div class="card sticky-panel" id="job-detail">
+          <div class="kicker">Job Details</div>
+          <div class="empty">Select a job to inspect document outcomes.</div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- ==================== MODAL: Ingest Core Chunk ==================== -->
+  <!-- ==================== MODAL: Ingest Folder / Storage ==================== -->
   <div class="modal-bg" id="modal-ingest">
     <div class="modal">
       <div class="modal-head">
-        <h3>Ingest to Core</h3>
+        <h3>Ingest Folder</h3>
         <button class="pill" data-close="modal-ingest">Close</button>
       </div>
-      <div class="form-row">
-        <div class="field"><label>Key</label><input id="ing-key" type="text" placeholder="docs/note.md" /></div>
-        <div class="field"><label>Metadata</label><input id="ing-meta" type="text" placeholder="domain=ops" /></div>
+      <div class="seg" id="ing-mode-seg" style="margin-bottom:14px;">
+        <button class="active" data-im="folder">Folder / Storage</button>
+        <button data-im="note">Quick Note</button>
       </div>
-      <div class="field" style="margin-bottom:12px;">
-        <label>Content</label>
-        <textarea id="ing-text" rows="5" placeholder="Markdown, JSON, or text…"></textarea>
+
+      <div id="ing-folder-pane">
+        <div class="field" style="margin-bottom:10px;">
+          <label>Folder Path or Storage URI</label>
+          <input id="ing-source-uri" type="text" placeholder="/path/to/docs, ./knowledge, file:///..., s3://bucket/prefix" />
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Include Globs (optional)</label><input id="ing-globs" type="text" placeholder="**/*.md, **/*.txt, **/*.py" /></div>
+          <div class="field"><label>Metadata (optional)</label><input id="ing-folder-meta" type="text" placeholder="domain=docs" /></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin:10px 0 12px; flex-wrap:wrap;">
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="ing-keep-in-place" checked /> Keep files in place (read &amp; chunk without duplicating)
+          </label>
+        </div>
       </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-        <input id="ing-file" type="file" style="font-size:12px; padding:2px; border:none;" />
-        <label class="mono muted-2"><input type="checkbox" id="ing-index-now" checked /> index</label>
+
+      <div id="ing-note-pane" style="display:none;">
+        <div class="form-row">
+          <div class="field"><label>Key</label><input id="ing-key" type="text" placeholder="docs/note.md" /></div>
+          <div class="field"><label>Metadata</label><input id="ing-meta" type="text" placeholder="domain=ops" /></div>
+        </div>
+        <div class="field" style="margin-bottom:12px;">
+          <label>Content</label>
+          <textarea id="ing-text" rows="5" placeholder="Markdown, JSON, or text…"></textarea>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+          <input id="ing-file" type="file" style="font-size:12px; padding:2px; border:none;" />
+          <label class="mono muted-2"><input type="checkbox" id="ing-index-now" checked /> index</label>
+        </div>
       </div>
+
       <div style="display:flex; justify-content:space-between; align-items:center; padding-top:12px; border-top:1px solid var(--border-soft);">
         <span class="mono muted" id="ing-status"></span>
-        <button class="pill primary" id="ing-submit-btn">Save to Core</button>
+        <button class="pill primary" id="ing-submit-btn">Start Ingest Job</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Schedules Manager (Settings) ==================== -->
+  <div class="modal-bg" id="modal-schedules-mgr">
+    <div class="modal wide">
+      <div class="modal-head">
+        <h3>Schedules</h3>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="mono muted" id="ds-status"></span>
+          <button class="pill primary" id="open-schedule-modal-btn">+ New Schedule</button>
+          <button class="pill" data-close="modal-schedules-mgr">Close</button>
+        </div>
+      </div>
+      <div class="table-wrap" id="schedules-table"></div>
+      <div class="mono muted" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-soft); font-size:11px;">
+        Extractor configured via <span style="color:var(--ink-2);">.env</span> (<span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_PROVIDER</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_MODEL</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_BASE_URL</span>)
       </div>
     </div>
   </div>
@@ -1739,6 +1754,11 @@
       schedules: [],
       schedule: null,
       distillRuns: [],
+      jobs: [],
+      selectedJobId: null,
+      jobsFilter: 'all',
+      jobItemFilter: 'all',
+      ingestMode: 'folder',
       epochs: [],
       graph: null,
       memories: [],
@@ -1928,13 +1948,14 @@
 
     /* ==================== NAVIGATION ==================== */
     function switchTab(tab) {
+      if (tab === 'distill') tab = 'jobs';
       state.tab = tab;
       document.querySelectorAll('.nav-tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
       document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === `tab-${tab}`));
       if (tab === 'overview') renderOverview();
       if (tab === 'derived') { renderDerivedList(); renderMemoryGraph(); }
       if (tab === 'core') { renderCasPackBar(); renderChunkList(); }
-      if (tab === 'distill') renderDistillTab();
+      if (tab === 'jobs') renderJobsTab();
       if (tab === 'search') {
         renderRecentSearches();
         setTimeout(() => $('search-input').focus(), 40);
@@ -1962,10 +1983,19 @@
       });
     })();
 
+    function openSchedulesModal() {
+      renderSchedulesModal();
+      $('modal-schedules-mgr').classList.add('open');
+    }
+    if ($('open-schedules-btn')) $('open-schedules-btn').addEventListener('click', openSchedulesModal);
+
     function openIngestModal() {
       $('ing-status').textContent = '';
       $('modal-ingest').classList.add('open');
-      setTimeout(() => $('ing-key').focus(), 40);
+      setTimeout(() => {
+        const el = state.ingestMode === 'folder' ? $('ing-source-uri') : $('ing-key');
+        if (el) el.focus();
+      }, 40);
     }
 
     document.addEventListener('keydown', (e) => {
@@ -1989,7 +2019,7 @@
     /* ==================== DATA REFRESH ==================== */
     async function refreshAll() {
       try {
-        const [stats, buckets, embedder, extractor, schedules, runs, epochs] = await Promise.all([
+        const [stats, buckets, embedder, extractor, schedules, runs, epochs, jobs] = await Promise.all([
           api('/v1/stats'),
           api('/v1/buckets'),
           api('/v1/embedder'),
@@ -1997,14 +2027,16 @@
           api('/v1/distill/schedules'),
           api('/v1/distill/runs?limit=30'),
           api('/v1/epochs'),
+          api('/v1/jobs?limit=80').catch(() => []),
         ]);
         state.stats = stats;
         state.embedder = embedder;
         state.extractor = extractor;
         state.schedules = schedules || [];
         state.schedule = state.schedules.find((s) => s.enabled && s.cadence !== 'manual') || state.schedules[0] || null;
-        state.distillRuns = runs;
+        state.distillRuns = runs || [];
         state.epochs = epochs;
+        state.jobs = Array.isArray(jobs) ? jobs : [];
 
         const bucketList = buckets.length ? buckets : ['default'];
         if (!bucketList.includes(state.bucket)) state.bucket = bucketList[0];
@@ -2028,6 +2060,13 @@
         $('nav-derived-count').textContent = memories.filter((m) => !m.retired).length;
         $('nav-core-count').textContent = chunks.length;
 
+        const minHits = state.schedule ? state.schedule.min_core_hits : 2;
+        const hotCount = chunks.filter((c) => c.hit_count >= minHits && !c.is_distilled).length;
+        const fadingCount = memories.filter((m) => memStatus(m) === 'fading').length;
+        if ($('q-hot-count')) $('q-hot-count').textContent = hotCount;
+        if ($('q-fading-count')) $('q-fading-count').textContent = fadingCount;
+        if ($('tab-sched-count')) $('tab-sched-count').textContent = state.schedules.length;
+
         if (!state.selectedMemoryId && memories.length) state.selectedMemoryId = memories[0].memory_id;
         if (!state.selectedChunkId && chunks.length) state.selectedChunkId = chunks[0].span_id;
 
@@ -2036,7 +2075,8 @@
         renderMemoryGraph();
         renderCasPackBar();
         renderChunkList();
-        renderDistillTab();
+        renderJobsTab();
+        renderSchedulesModal();
       } catch (err) {
         $('live-dot').style.background = 'var(--danger)';
         console.error(err);
@@ -3139,6 +3179,17 @@
 
     /* ==================== TAB 3: CORE (CHUNK-FIRST) ==================== */
     $('open-ingest-btn').addEventListener('click', () => openIngestModal());
+    if ($('jobs-ingest-btn')) $('jobs-ingest-btn').addEventListener('click', () => openIngestModal());
+
+    $('ing-mode-seg').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.ingestMode = b.dataset.im;
+        $('ing-mode-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        $('ing-folder-pane').style.display = state.ingestMode === 'folder' ? 'block' : 'none';
+        $('ing-note-pane').style.display = state.ingestMode === 'note' ? 'block' : 'none';
+        $('ing-submit-btn').textContent = state.ingestMode === 'folder' ? 'Start Ingest Job' : 'Save Note';
+      });
+    });
 
     $('ing-file').addEventListener('change', async (e) => {
       const f = e.target.files[0];
@@ -3148,6 +3199,47 @@
     });
 
     $('ing-submit-btn').addEventListener('click', async () => {
+      const btn = $('ing-submit-btn');
+      if (state.ingestMode === 'folder') {
+        const source_uri = $('ing-source-uri').value.trim();
+        if (!source_uri) { $('ing-status').textContent = 'Folder path or storage URI required'; return; }
+        const include_globs = $('ing-globs').value.split(',').map((s) => s.trim()).filter(Boolean);
+        const metadata = {};
+        $('ing-folder-meta').value.split(',').forEach((pair) => {
+          const [k, v] = pair.split('=').map((s) => (s || '').trim());
+          if (k && v) metadata[k] = v;
+        });
+        const keep_in_place = $('ing-keep-in-place').checked;
+        btn.disabled = true;
+        $('ing-status').textContent = 'Scanning & chunking folder…';
+        try {
+          const job = await api('/v1/jobs/ingest', {
+            method: 'POST',
+            body: JSON.stringify({
+              source_uri,
+              bucket: state.bucket,
+              keep_in_place,
+              include_globs,
+              exclude_globs: [],
+              metadata,
+              index_now: true,
+            }),
+          });
+          $('ing-status').textContent = job.summary;
+          state.selectedJobId = job.job_id;
+          state.jobItemFilter = 'all';
+          await refreshAll();
+          $('modal-ingest').classList.remove('open');
+          switchTab('jobs');
+          showToast(`Ingest job finished: ${job.summary}`);
+        } catch (err) {
+          $('ing-status').textContent = err.message;
+        } finally {
+          btn.disabled = false;
+        }
+        return;
+      }
+
       const key = $('ing-key').value.trim();
       const text = $('ing-text').value;
       if (!key || !text) { $('ing-status').textContent = 'Key & content required'; return; }
@@ -3365,15 +3457,14 @@
       }
     }
 
-    /* ==================== TAB 4: DISTILL (4 SUB-TABS & MULTI-SCHEDULE) ==================== */
-    function switchDistillSubtab(sub) {
-      state.distillSubtab = sub;
-      $('distill-subtabs').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.sub === sub));
-      ['history', 'schedules', 'hot', 'fading'].forEach((k) => {
-        $(`distill-pane-${k}`).classList.toggle('active', k === sub);
+    /* ==================== TAB 5: JOBS & SETTINGS SCHEDULES ==================== */
+    $('jobs-filter-group').querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.jobsFilter = b.dataset.k;
+        $('jobs-filter-group').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        renderJobsTab();
       });
-    }
-    $('distill-subtabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => switchDistillSubtab(b.dataset.sub)));
+    });
 
     $('open-schedule-modal-btn').addEventListener('click', () => {
       $('sch-name').value = '';
@@ -3408,17 +3499,11 @@
       }
     });
 
-    function renderDistillTab() {
-      const ext = state.extractor;
-      if (ext && $('distill-env-badge')) {
-        $('distill-env-badge').textContent = `${ext.name} · ${ext.source || '.env'}`;
-      }
-
+    function renderSchedulesModal() {
+      const tbl = $('schedules-table');
+      if (!tbl) return;
       const scheds = state.schedules || [];
-      $('tab-sched-count').textContent = scheds.length;
-
-      // Schedules table with Play / Pause-Resume / Delete actions
-      $('schedules-table').innerHTML = scheds.length
+      tbl.innerHTML = scheds.length
         ? `<table>
             <thead><tr><th>Name</th><th>Cadence</th><th>Rules</th><th>Status</th><th>Next Run</th><th style="text-align:right;">Actions</th></tr></thead>
             <tbody>
@@ -3448,7 +3533,7 @@
           </table>`
         : '<div class="empty">No schedules configured. Click + New Schedule to create one.</div>';
 
-      $('schedules-table').querySelectorAll('.sch-play').forEach((b) => {
+      tbl.querySelectorAll('.sch-play').forEach((b) => {
         b.addEventListener('click', async () => {
           b.disabled = true;
           b.textContent = 'Running…';
@@ -3465,7 +3550,7 @@
         });
       });
 
-      $('schedules-table').querySelectorAll('.sch-toggle').forEach((b) => {
+      tbl.querySelectorAll('.sch-toggle').forEach((b) => {
         b.addEventListener('click', async () => {
           const s = state.schedules.find((x) => x.schedule_id === b.dataset.id);
           if (!s) return;
@@ -3478,111 +3563,186 @@
         });
       });
 
-      $('schedules-table').querySelectorAll('.sch-del').forEach((b) => {
+      tbl.querySelectorAll('.sch-del').forEach((b) => {
         b.addEventListener('click', async () => {
           await api(`/v1/distill/schedules/${encodeURIComponent(b.dataset.id)}`, { method: 'DELETE' });
           $('ds-status').textContent = 'Deleted ✓';
           await refreshAll();
         });
       });
+    }
 
-      // Hot Core tab
-      const minHits = state.schedule ? state.schedule.min_core_hits : 2;
-      const hot = state.chunks.filter((c) => c.hit_count >= minHits && !c.is_distilled);
-      $('q-hot-count').textContent = hot.length;
-      $('distill-hot-core').innerHTML = hot.length
-        ? `<table>
-            <thead><tr><th>Chunk</th><th>Preview</th><th>Size</th><th>Hits</th><th></th></tr></thead>
-            <tbody>
-              ${hot.map((c) => `
-                <tr>
-                  <td class="mono" style="font-weight:600;">${esc(c.key)} <span class="muted">#${c.ordinal}</span></td>
-                  <td class="muted-2">${esc(c.preview.slice(0, 95))}${c.preview.length > 95 ? '…' : ''}</td>
-                  <td class="mono muted">${fmtBytes(c.byte_len)}</td>
-                  <td><span class="badge fading">${c.hit_count}h</span></td>
-                  <td style="text-align:right;"><button class="pill hot-inspect" data-sid="${esc(c.span_id)}">Inspect</button></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>`
-        : '<div class="empty">All hot Core chunks have been distilled.</div>';
+    function allMergedJobs() {
+      const byId = new Map();
+      for (const j of (state.jobs || [])) byId.set(j.job_id, j);
+      // Merge legacy distillRuns not yet present in jobs table
+      for (const r of (state.distillRuns || [])) {
+        if (byId.has(r.run_id)) continue;
+        byId.set(r.run_id, {
+          job_id: r.run_id,
+          kind: 'distill',
+          status: 'succeeded',
+          bucket: r.bucket,
+          source_uri: r.extractor,
+          storage_mode: null,
+          started_at_ms: r.started_at_ms,
+          finished_at_ms: r.started_at_ms + (r.duration_ms || 0),
+          duration_ms: r.duration_ms || 0,
+          total_items: r.core_evaluated || 0,
+          succeeded_count: r.promoted_count || 0,
+          unchanged_count: r.shed_count || 0,
+          failed_count: 0,
+          chunks_created: r.edges_linked || 0,
+          summary: `+${r.promoted_count} promoted · -${r.shed_count} shed · ${r.edges_linked} links (${r.extractor})`,
+          error: null,
+          items: (r.created_memory_ids || []).map((mid) => ({ key: mid, status: 'succeeded', chunks_created: 1, byte_len: 0, error: null })),
+          _legacy_epoch: r.epoch,
+          _legacy_parent_epoch: r.parent_epoch,
+        });
+      }
+      return [...byId.values()].sort((a, b) => (b.started_at_ms || 0) - (a.started_at_ms || 0));
+    }
 
-      $('distill-hot-core').querySelectorAll('.hot-inspect').forEach((b) => {
-        b.addEventListener('click', () => {
-          state.selectedChunkId = b.dataset.sid;
-          switchTab('core');
-          loadChunkDetail(b.dataset.sid);
+    function renderJobsTab() {
+      const all = allMergedJobs();
+      if ($('nav-jobs-count')) $('nav-jobs-count').textContent = all.length;
+
+      const filtered = all.filter((j) => {
+        if (state.jobsFilter === 'all') return true;
+        if (state.jobsFilter === 'ingest') return j.kind === 'ingest';
+        if (state.jobsFilter === 'distill') return j.kind === 'distill';
+        if (state.jobsFilter === 'maintenance') return j.kind !== 'ingest' && j.kind !== 'distill';
+        return true;
+      });
+
+      const listEl = $('jobs-list');
+      if (!listEl) return;
+      if (!filtered.length) {
+        listEl.innerHTML = '<div class="empty">No jobs yet. Click <strong>+ Ingest Folder</strong> or <strong>Distill Now</strong> to start one.</div>';
+        $('job-detail').innerHTML = '<div class="kicker">Job Details</div><div class="empty">Select a job to inspect outcomes.</div>';
+        return;
+      }
+
+      if (!state.selectedJobId || !filtered.some((j) => j.job_id === state.selectedJobId)) {
+        state.selectedJobId = filtered[0].job_id;
+      }
+
+      const kindTag = (k) => k === 'ingest' ? '<span class="tier-tag tier-c">INGEST</span>'
+        : k === 'distill' ? '<span class="tier-tag tier-d">DISTILL</span>'
+        : `<span class="tier-tag tier-b">${esc(k.toUpperCase())}</span>`;
+      const statusBadge = (s) => s === 'succeeded' ? 'derived' : s === 'partial' ? 'fading' : s === 'failed' ? 'danger' : 'core';
+
+      listEl.innerHTML = filtered.map((j) => `
+        <div class="derived-list-row ${j.job_id === state.selectedJobId ? 'active' : ''}" data-jid="${esc(j.job_id)}">
+          <div style="min-width:0; flex:1;">
+            <div style="display:flex; align-items:center; gap:7px; margin-bottom:3px; flex-wrap:wrap;">
+              ${kindTag(j.kind)}
+              <span class="badge ${statusBadge(j.status)}">${esc(j.status)}</span>
+              <span class="mono" style="font-size:11.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:240px;">${esc(j.source_uri || j.bucket)}</span>
+            </div>
+            <div class="muted-2" style="font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(j.summary)}</div>
+          </div>
+          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:3px; flex-shrink:0;">
+            <span class="mono muted" style="font-size:11px;">${Math.round(j.duration_ms || 0)}ms</span>
+            <span class="mono muted" style="font-size:10.5px;">${fmtTime(j.started_at_ms)}</span>
+          </div>
+        </div>
+      `).join('');
+
+      listEl.querySelectorAll('[data-jid]').forEach((el) => {
+        el.addEventListener('click', () => {
+          state.selectedJobId = el.dataset.jid;
+          state.jobItemFilter = 'all';
+          if ($('jobs-split').classList.contains('panel-hidden')) setPanelHidden('jobs', false);
+          renderJobsTab();
         });
       });
 
-      // Fading Leaves tab
-      const fading = state.memories.filter((m) => memStatus(m) === 'fading');
-      $('q-fading-count').textContent = fading.length;
-      $('distill-fading-leaves').innerHTML = fading.length
-        ? `<table>
-            <thead><tr><th>Derived Node</th><th>Status</th><th>Hits</th><th>Vitality</th><th style="text-align:right;">Actions</th></tr></thead>
-            <tbody>
-              ${fading.map((m) => {
-                const vit = Math.round((typeof m.vitality === 'number' ? m.vitality : 0) * 100);
-                return `
-                  <tr>
-                    <td style="font-weight:600;">${esc(nodeTitle(m))}</td>
-                    <td><span class="badge fading">${m.stale ? 'stale' : 'fading'}</span></td>
-                    <td class="mono muted-2">${m.hit_count}</td>
-                    <td class="mono muted-2">${vit}%</td>
-                    <td>
-                      <div style="display:flex; justify-content:flex-end; gap:5px;">
-                        <button class="pill fade-inspect" data-mid="${esc(m.memory_id)}">Inspect</button>
-                        <button class="pill danger fade-shed" data-mid="${esc(m.memory_id)}">Shed</button>
-                      </div>
-                    </td>
-                  </tr>
-                `;
-              }).join('')}
-            </tbody>
-          </table>`
-        : '<div class="empty">No fading leaves queued to shed.</div>';
+      const activeJob = filtered.find((j) => j.job_id === state.selectedJobId);
+      if (activeJob) renderJobDetail(activeJob);
+    }
 
-      $('distill-fading-leaves').querySelectorAll('.fade-inspect').forEach((b) => {
-        b.addEventListener('click', () => {
-          state.selectedMemoryId = b.dataset.mid;
-          switchTab('derived');
-          loadDerivedDetail(b.dataset.mid);
+    function renderJobDetail(j) {
+      const host = $('job-detail');
+      if (!host) return;
+      const isIngest = j.kind === 'ingest';
+      const statusCls = j.status === 'succeeded' ? 'derived' : j.status === 'partial' ? 'fading' : j.status === 'failed' ? 'danger' : 'core';
+      const modeLabel = j.storage_mode === 'reference' ? 'in-place reference' : j.storage_mode === 'cas' ? 'CAS copy' : '';
+      const items = j.items || [];
+      const shownItems = items.filter((it) => state.jobItemFilter === 'all' || it.status === state.jobItemFilter);
+
+      host.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px;">
+          <div style="min-width:0;">
+            <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:4px;">
+              <span style="font-size:15px; font-weight:700; text-transform:capitalize;">${esc(j.kind)} Job</span>
+              <span class="badge ${statusCls}">${esc(j.status)}</span>
+              ${modeLabel ? `<span class="badge core">${esc(modeLabel)}</span>` : ''}
+            </div>
+            <div class="mono muted" style="font-size:11px; word-break:break-all;">${esc(j.job_id)} · ${fmtTime(j.started_at_ms)} · ${Math.round(j.duration_ms || 0)}ms${j.source_uri ? ` · ${esc(j.source_uri)}` : ''}</div>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+            ${j._legacy_epoch ? `<button class="pill" id="job-diff-btn">Replay Diff</button>` : ''}
+            <button class="pill icon-only" id="close-jobs-panel-btn" title="Hide side panel" aria-label="Hide side panel">×</button>
+          </div>
+        </div>
+
+        ${j.error ? `<div style="padding:10px 12px; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-family:var(--mono); font-size:12px; margin-bottom:12px;">${esc(j.error)}</div>` : ''}
+
+        <div style="display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:14px;">
+          <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Scanned' : 'Evaluated'}</div><div class="stat-big" style="font-size:18px;">${j.total_items}</div></div>
+          <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Succeeded' : 'Promoted'}</div><div class="stat-big" style="font-size:18px; color:var(--derived);">${j.succeeded_count}</div></div>
+          <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Unchanged' : 'Shed'}</div><div class="stat-big" style="font-size:18px; color:var(--ink-2);">${j.unchanged_count}</div></div>
+          <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Failed</div><div class="stat-big" style="font-size:18px; color:${j.failed_count ? 'var(--danger)' : 'var(--ink-3)'};">${j.failed_count}</div></div>
+        </div>
+
+        ${items.length ? `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+            <div class="kicker" style="margin:0;">${isIngest ? `Documents (${items.length})` : `Items (${items.length})`}</div>
+            <div class="seg" id="job-item-filter">
+              <button class="${state.jobItemFilter === 'all' ? 'active' : ''}" data-if="all">All</button>
+              <button class="${state.jobItemFilter === 'succeeded' ? 'active' : ''}" data-if="succeeded">OK (${items.filter((x) => x.status === 'succeeded').length})</button>
+              <button class="${state.jobItemFilter === 'unchanged' ? 'active' : ''}" data-if="unchanged">Unchanged (${items.filter((x) => x.status === 'unchanged').length})</button>
+              <button class="${state.jobItemFilter === 'failed' ? 'active' : ''}" data-if="failed">Failed (${items.filter((x) => x.status === 'failed').length})</button>
+            </div>
+          </div>
+          <div class="derived-list-box" style="max-height:360px; overflow-y:auto;">
+            ${shownItems.length ? shownItems.map((it) => {
+              const icon = it.status === 'succeeded' ? '<span style="color:var(--derived); font-weight:700;">✓</span>'
+                : it.status === 'unchanged' ? '<span style="color:var(--ink-3);">○</span>'
+                : '<span style="color:var(--danger); font-weight:700;">✕</span>';
+              return `
+                <div class="core-list-row" style="cursor:default;">
+                  <div style="min-width:0; flex:1;">
+                    <div style="display:flex; align-items:center; gap:7px;">
+                      ${icon}
+                      <span class="mono" style="font-size:11.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(it.key)}</span>
+                    </div>
+                    ${it.error ? `<div class="mono" style="font-size:11px; color:var(--danger); margin-top:2px;">${esc(it.error)}</div>` : ''}
+                  </div>
+                  <div class="mono muted" style="font-size:11px; flex-shrink:0;">
+                    ${it.chunks_created ? `${it.chunks_created} chunks · ` : ''}${it.byte_len ? fmtBytes(it.byte_len) : esc(it.status)}
+                  </div>
+                </div>
+              `;
+            }).join('') : '<div class="empty">No items match this filter.</div>'}
+          </div>
+        ` : `<div class="empty">${esc(j.summary)}</div>`}
+      `;
+
+      const closeBtn = host.querySelector('#close-jobs-panel-btn');
+      if (closeBtn) closeBtn.addEventListener('click', () => setPanelHidden('jobs', true));
+      const diffBtn = host.querySelector('#job-diff-btn');
+      if (diffBtn) diffBtn.addEventListener('click', () => openDiffModal(j._legacy_parent_epoch, j._legacy_epoch));
+      const filterBar = host.querySelector('#job-item-filter');
+      if (filterBar) {
+        filterBar.querySelectorAll('button').forEach((b) => {
+          b.addEventListener('click', () => {
+            state.jobItemFilter = b.dataset.if;
+            renderJobDetail(j);
+          });
         });
-      });
-      $('distill-fading-leaves').querySelectorAll('.fade-shed').forEach((b) => {
-        b.addEventListener('click', async () => {
-          await api(`/v1/memories/${encodeURIComponent(state.bucket)}/${encodeURIComponent(b.dataset.mid)}/retire`, { method: 'POST', body: '{}' });
-          await refreshAll();
-        });
-      });
-
-      // Run History table
-      const runs = state.distillRuns || [];
-      $('distill-runs-table').innerHTML = runs.length
-        ? `<table>
-            <thead><tr><th>Time</th><th>Trigger</th><th>Extractor</th><th>Core</th><th>Promoted</th><th>Shed</th><th>Links</th><th>Duration</th><th></th></tr></thead>
-            <tbody>
-              ${runs.map((r) => `
-                <tr>
-                  <td class="mono muted-2">${fmtTime(r.started_at_ms)}</td>
-                  <td><span class="badge ${r.trigger === 'scheduled' ? 'derived' : 'core'}">${esc(r.trigger)}</span></td>
-                  <td class="mono">${esc(r.extractor)}</td>
-                  <td class="mono">${r.core_evaluated}</td>
-                  <td class="mono" style="color:var(--derived); font-weight:600;">+${r.promoted_count}</td>
-                  <td class="mono" style="color:var(--fading);">-${r.shed_count}</td>
-                  <td class="mono">+${r.edges_linked}</td>
-                  <td class="mono muted">${r.duration_ms}ms</td>
-                  <td><button class="pill run-diff-row" data-base="${r.parent_epoch}" data-target="${r.epoch}">Diff</button></td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>`
-        : '<div class="empty">No runs yet.</div>';
-
-      $('distill-runs-table').querySelectorAll('.run-diff-row').forEach((b) => {
-        b.addEventListener('click', () => openDiffModal(+b.dataset.base, +b.dataset.target));
-      });
+      }
     }
 
     async function triggerDistillNow(btnEl) {
@@ -3914,10 +4074,11 @@
         { label: 'Overview · Concentric Memory', hint: 'Tab', run: () => switchTab('overview') },
         { label: 'Search · Blended / Derived / Core', hint: 'Tab', run: () => switchTab('search') },
         { label: 'Core · Documents & Chunks', hint: 'Tab', run: () => switchTab('core') },
-        { label: 'Distill · Schedules & History', hint: 'Tab', run: () => switchTab('distill') },
         { label: 'Derived · Statement Graph', hint: 'Tab', run: () => switchTab('derived') },
-        { label: 'Run Distill Now', hint: 'Action', run: () => { switchTab('distill'); triggerDistillNow($('ds-run-btn')); } },
-        { label: 'Ingest Document to Core', hint: 'Modal', run: () => openIngestModal() },
+        { label: 'Jobs · Ingest, Distill & Maintenance', hint: 'Tab', run: () => switchTab('jobs') },
+        { label: 'Ingest Folder / External Storage', hint: 'Action', run: () => openIngestModal() },
+        { label: 'Manage Schedules (Settings)', hint: 'Settings', run: () => openSchedulesModal() },
+        { label: 'Run Distill Now', hint: 'Action', run: () => { switchTab('jobs'); triggerDistillNow($('ds-run-btn')); } },
         { label: `Switch to ${state.theme === 'dark' ? 'Light' : 'Dark (Fjord Night)'} Theme`, hint: 'Theme', run: () => applyTheme(state.theme === 'dark' ? 'light' : 'dark') },
         { label: 'Use Ruminex in Code (MCP / Python / curl / TS)', hint: 'Code', run: () => openCodeModal() },
         { label: 'Replay Diff Between Epochs', hint: 'Audit', run: () => openDiffModal() },
@@ -4186,11 +4347,12 @@ console.log(hits);`,
 
     initSplitResizer('core-split', 'core-resizer', 'ruminex_split_core', '360px');
     initSplitResizer('derived-split', 'derived-resizer', 'ruminex_split_derived', '360px');
+    initSplitResizer('jobs-split', 'jobs-resizer', 'ruminex_split_jobs', '400px');
     initSplitResizer('search-results-grid', 'search-resizer', 'ruminex_split_search', '48%');
 
     function setPanelHidden(which, hidden) {
-      const splitId = which === 'core' ? 'core-split' : 'derived-split';
-      const btnId = which === 'core' ? 'core-panel-toggle' : 'derived-panel-toggle';
+      const splitId = which === 'core' ? 'core-split' : which === 'jobs' ? 'jobs-split' : 'derived-split';
+      const btnId = which === 'core' ? 'core-panel-toggle' : which === 'jobs' ? 'jobs-panel-toggle' : 'derived-panel-toggle';
       const split = $(splitId);
       const btn = $(btnId);
       if (!split) return;
@@ -4215,8 +4377,15 @@ console.log(hits);`,
         setPanelHidden('derived', !isHidden);
       });
     }
+    if ($('jobs-panel-toggle')) {
+      $('jobs-panel-toggle').addEventListener('click', () => {
+        const isHidden = $('jobs-split').classList.contains('panel-hidden');
+        setPanelHidden('jobs', !isHidden);
+      });
+    }
     setPanelHidden('core', localStorage.getItem('ruminex_panel_hidden_core') === '1');
     setPanelHidden('derived', localStorage.getItem('ruminex_panel_hidden_derived') === '1');
+    setPanelHidden('jobs', localStorage.getItem('ruminex_panel_hidden_jobs') === '1');
   </script>
 </body>
 </html>

@@ -211,4 +211,36 @@ export class RuminexClient {
   async verify() {
     return this.request("/v1/verify", { method: "POST", body: "{}" });
   }
+
+  async ingestSource(opts: {
+    source_uri: string;
+    bucket?: string;
+    keep_in_place?: boolean;
+    include_globs?: string[];
+    exclude_globs?: string[];
+    metadata?: Record<string, string>;
+    index_now?: boolean;
+  }) {
+    return this.request("/v1/jobs/ingest", {
+      method: "POST",
+      body: JSON.stringify({
+        bucket: opts.bucket ?? this.defaultBucket,
+        keep_in_place: opts.keep_in_place ?? true,
+        include_globs: opts.include_globs ?? [],
+        exclude_globs: opts.exclude_globs ?? [],
+        metadata: opts.metadata ?? {},
+        index_now: opts.index_now ?? true,
+        source_uri: opts.source_uri,
+      }),
+    });
+  }
+
+  async listJobs(kind?: string, limit = 50) {
+    const qs = `?limit=${limit}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`;
+    return this.request(`/v1/jobs${qs}`);
+  }
+
+  async getJob(jobId: string) {
+    return this.request(`/v1/jobs/${encodeURIComponent(jobId)}`);
+  }
 }

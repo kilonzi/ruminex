@@ -31,13 +31,15 @@ use crate::types::{
     CreateDerivedMemoryRequest, DistillPreview, DistillPreviewGroup, DistillRunRecord,
     DistillSchedule, EdgeKind, EpisodeResult, EpochRecord, EpochSnapshot, ExpandedSpanItem,
     ExpandedSpanWindow, ExtractorConfig, ExtractorInfo, GraphEdge, GraphNode, IndexStatus,
-    IndexStatusInfo, LineageView, MemoryTier, Metadata, NeighborItem, NeighborsView,
+    IndexStatusInfo, IngestSourceRequest, JobItemOutcome, JobItemStatus, JobKind, JobRecord,
+    JobStatus, LineageView, MemoryTier, Metadata, NeighborItem, NeighborsView,
     ObjectManifest, ObjectSummary, ObjectVersion, ObjectVersionRecord, ProjectedRow,
     PutEpisodeRequest, QueryTrace, RankDelta, RecallHit, RecallOptions, RecallResponse,
     ReplayDiffReport, ReplayQueryDiff, ReplayQueryResult, ReplayRunReport, ReplaySuiteEntry,
     RoutingCluster, RuminationMode, RuminationOptions, RuminationRun, SchemaDefinition,
     SchemaQueryOptions, SchemaQueryResult, SchemaRegistration, SnapshotSummary, SourceRef,
-    SpanRecord, StoreStats, Tier1Memory, TierPolicy, UpdateDerivedMemoryRequest, VerifyReport,
+    SpanRecord, StorageMode, StoreStats, Tier1Memory, TierPolicy, UpdateDerivedMemoryRequest,
+    VerifyReport,
 };
 use crate::vectors::BucketVectorStore;
 
@@ -309,6 +311,31 @@ impl MemoryStore {
         metadata: Metadata,
         index_now: bool,
     ) -> Result<ObjectVersion> {
+        self.put_object_with_source(
+            bucket,
+            key,
+            data,
+            metadata,
+            index_now,
+            None,
+            StorageMode::Cas,
+        )
+    }
+
+    /// Writes an object version backed either by local CAS pack segments (`StorageMode::Cas`)
+    /// or by an external in-place reference (`StorageMode::Reference` + `source_uri`),
+    /// avoiding file duplication while keeping exact UTF-8 byte offsets and hash verification.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_object_with_source(
+        &self,
+        bucket: &str,
+        key: &str,
+        data: &[u8],
+        metadata: Metadata,
+        index_now: bool,
+        source_uri: Option<String>,
+        storage_mode: StorageMode,
+    ) -> Result<ObjectVersion> {
         validate_bucket(bucket)?;
         validate_key(key)?;
 
@@ -319,12 +346,14 @@ impl MemoryStore {
         let content_hash = blake3::hash(data).to_hex().to_string();
         let (content_type, _) = crate::chunker::detect_content_type(key, data);
 
-        let ranges = chunk_bytes(data);
-        let mut chunk_refs = Vec::with_capacity(ranges.len());
+        let mut chunk_refs = Vec::new();
         let mut new_chunks: Vec<([u8; 32], ChunkLocation)> = Vec::new();
-        let mut pending_in_batch: HashSet<[u8; 32]> = HashSet::new();
 
-        {
+        if storage_mode == StorageMode::Cas {
+            let ranges = chunk_bytes(data);
+            chunk_refs.reserve(ranges.len());
+            let mut pending_in_batch: HashSet<[u8; 32]> = HashSet::new();
+
             let mut cas = self.cas.write();
             for (start, end) in ranges {
                 let slice = &data[start..end];
@@ -384,6 +413,8 @@ impl MemoryStore {
             superseded_epoch: None,
             superseded_by: None,
             deleted_epoch: None,
+            source_uri,
+            storage_mode,
         };
 
         let prev_version_id = self.catalog.commit_object_version(
@@ -406,6 +437,236 @@ impl MemoryStore {
         } else {
             Ok(ObjectVersion::from(&record))
         }
+    }
+
+    /// Ingests documents from any supported storage URI (`file://`, bare folder path, or
+    /// cloud `s3://` / `gs://` / `az://` when built with cloud features), keeping files in place
+    /// by default and recording a persistent `JobRecord` with per-document success/unchanged/failure details.
+    pub fn ingest_source(&self, req: IngestSourceRequest) -> Result<JobRecord> {
+        let connector = crate::storage::connector_for_uri(&req.source_uri)?;
+        self.ingest_source_with_connector(req, connector.as_ref())
+    }
+
+    /// Ingests documents using any custom `StorageConnector` implementation (local, S3, GCS, Azure, or custom).
+    pub fn ingest_source_with_connector(
+        &self,
+        req: IngestSourceRequest,
+        connector: &dyn crate::storage::StorageConnector,
+    ) -> Result<JobRecord> {
+        validate_bucket(&req.bucket)?;
+        let started_at_ms = Utc::now().timestamp_millis();
+        let timer = Instant::now();
+        let job_id = format!("job_{}", &Uuid::now_v7().simple().to_string()[..16]);
+        let storage_mode = if req.keep_in_place {
+            StorageMode::Reference
+        } else {
+            StorageMode::Cas
+        };
+        let max_bytes = req.max_file_bytes.unwrap_or(10 * 1024 * 1024);
+
+        let entries = match connector.list(&req.source_uri, &req.include_globs, &req.exclude_globs) {
+            Ok(list) => list,
+            Err(err) => {
+                let job = JobRecord {
+                    job_id,
+                    kind: JobKind::Ingest,
+                    status: JobStatus::Failed,
+                    bucket: req.bucket.clone(),
+                    source_uri: Some(req.source_uri.clone()),
+                    storage_mode: Some(storage_mode),
+                    started_at_ms,
+                    finished_at_ms: Some(Utc::now().timestamp_millis()),
+                    duration_ms: timer.elapsed().as_secs_f64() * 1000.0,
+                    total_items: 0,
+                    succeeded_count: 0,
+                    unchanged_count: 0,
+                    failed_count: 1,
+                    chunks_created: 0,
+                    summary: format!("Failed to scan {}: {err}", req.source_uri),
+                    error: Some(err.to_string()),
+                    items: Vec::new(),
+                };
+                let _ = self.catalog.save_job(&job);
+                return Ok(job);
+            }
+        };
+
+        let mut items = Vec::with_capacity(entries.len());
+        let mut succeeded_count = 0usize;
+        let mut unchanged_count = 0usize;
+        let mut failed_count = 0usize;
+        let mut chunks_created = 0usize;
+
+        for entry in entries {
+            if entry.byte_len > max_bytes {
+                failed_count += 1;
+                items.push(JobItemOutcome {
+                    key: entry.key,
+                    source_uri: Some(entry.source_uri),
+                    status: JobItemStatus::Failed,
+                    chunks_created: 0,
+                    byte_len: entry.byte_len,
+                    error: Some(format!(
+                        "file exceeds max size limit ({} > {} bytes)",
+                        entry.byte_len, max_bytes
+                    )),
+                });
+                continue;
+            }
+
+            let data = match connector.read_bytes(&entry.source_uri) {
+                Ok(b) => b,
+                Err(e) => {
+                    failed_count += 1;
+                    items.push(JobItemOutcome {
+                        key: entry.key,
+                        source_uri: Some(entry.source_uri),
+                        status: JobItemStatus::Failed,
+                        chunks_created: 0,
+                        byte_len: entry.byte_len,
+                        error: Some(format!("read error: {e}")),
+                    });
+                    continue;
+                }
+            };
+
+            if data.is_empty() {
+                failed_count += 1;
+                items.push(JobItemOutcome {
+                    key: entry.key,
+                    source_uri: Some(entry.source_uri),
+                    status: JobItemStatus::Failed,
+                    chunks_created: 0,
+                    byte_len: 0,
+                    error: Some("empty file skipped".to_string()),
+                });
+                continue;
+            }
+
+            let content_hash = blake3::hash(&data).to_hex().to_string();
+            if let Ok(Some(prev)) = self.catalog.get_latest_version_record_opt(&req.bucket, &entry.key) {
+                if prev.content_hash == content_hash && prev.deleted_epoch.is_none() {
+                    unchanged_count += 1;
+                    items.push(JobItemOutcome {
+                        key: entry.key,
+                        source_uri: Some(entry.source_uri),
+                        status: JobItemStatus::Unchanged,
+                        chunks_created: 0,
+                        byte_len: data.len() as u64,
+                        error: None,
+                    });
+                    continue;
+                }
+            }
+
+            // Reject non-UTF-8 binary files cleanly with a per-document failure reason
+            if std::str::from_utf8(&data).is_err() {
+                failed_count += 1;
+                items.push(JobItemOutcome {
+                    key: entry.key,
+                    source_uri: Some(entry.source_uri),
+                    status: JobItemStatus::Failed,
+                    chunks_created: 0,
+                    byte_len: data.len() as u64,
+                    error: Some("binary or non-UTF-8 file skipped".to_string()),
+                });
+                continue;
+            }
+
+            let mut meta = req.metadata.clone();
+            meta.entry("source_connector".to_string())
+                .or_insert_with(|| connector.scheme().to_string());
+
+            match self.put_object_with_source(
+                &req.bucket,
+                &entry.key,
+                &data,
+                meta,
+                req.index_now,
+                Some(entry.source_uri.clone()),
+                storage_mode,
+            ) {
+                Ok(ver) => {
+                    if ver.index_status == IndexStatus::Unsupported || ver.index_status == IndexStatus::Failed {
+                        failed_count += 1;
+                        items.push(JobItemOutcome {
+                            key: entry.key,
+                            source_uri: Some(entry.source_uri),
+                            status: JobItemStatus::Failed,
+                            chunks_created: 0,
+                            byte_len: data.len() as u64,
+                            error: Some(format!("unsupported or failed index ({:?})", ver.index_status)),
+                        });
+                    } else {
+                        succeeded_count += 1;
+                        chunks_created += ver.span_count;
+                        items.push(JobItemOutcome {
+                            key: entry.key,
+                            source_uri: Some(entry.source_uri),
+                            status: JobItemStatus::Succeeded,
+                            chunks_created: ver.span_count,
+                            byte_len: data.len() as u64,
+                            error: None,
+                        });
+                    }
+                }
+                Err(e) => {
+                    failed_count += 1;
+                    items.push(JobItemOutcome {
+                        key: entry.key,
+                        source_uri: Some(entry.source_uri),
+                        status: JobItemStatus::Failed,
+                        chunks_created: 0,
+                        byte_len: data.len() as u64,
+                        error: Some(e.to_string()),
+                    });
+                }
+            }
+        }
+
+        let total_items = items.len();
+        let status = if failed_count == 0 {
+            JobStatus::Succeeded
+        } else if succeeded_count > 0 || unchanged_count > 0 {
+            JobStatus::Partial
+        } else {
+            JobStatus::Failed
+        };
+        let duration_ms = timer.elapsed().as_secs_f64() * 1000.0;
+        let summary = format!(
+            "{} ok · {} unchanged · {} failed ({} chunks)",
+            succeeded_count, unchanged_count, failed_count, chunks_created
+        );
+
+        let job = JobRecord {
+            job_id,
+            kind: JobKind::Ingest,
+            status,
+            bucket: req.bucket,
+            source_uri: Some(req.source_uri),
+            storage_mode: Some(storage_mode),
+            started_at_ms,
+            finished_at_ms: Some(Utc::now().timestamp_millis()),
+            duration_ms,
+            total_items,
+            succeeded_count,
+            unchanged_count,
+            failed_count,
+            chunks_created,
+            summary,
+            error: None,
+            items,
+        };
+        self.catalog.save_job(&job)?;
+        Ok(job)
+    }
+
+    pub fn list_jobs(&self, kind: Option<JobKind>, limit: usize) -> Result<Vec<JobRecord>> {
+        self.catalog.list_jobs(kind, limit)
+    }
+
+    pub fn get_job(&self, job_id: &str) -> Result<JobRecord> {
+        self.catalog.get_job(job_id)
     }
 
     /// Soft-deletes the latest pointer for `(bucket, key)` and propagates `stale = true`
@@ -443,7 +704,7 @@ impl MemoryStore {
         validate_key(key)?;
         let vid = self.catalog.resolve_version_id(bucket, key, version_id)?;
         let rec = self.catalog.get_version_record(bucket, key, &vid)?;
-        let data = self.read_manifest_bytes(&rec.manifest_hash)?;
+        let data = self.read_object_bytes(&rec)?;
         Ok((ObjectVersion::from(&rec), data))
     }
 
@@ -1033,6 +1294,40 @@ impl MemoryStore {
             note: None,
         };
         self.catalog.put_distill_run(&record)?;
+        let job_items: Vec<JobItemOutcome> = record
+            .created_memory_ids
+            .iter()
+            .map(|mid| JobItemOutcome {
+                key: mid.clone(),
+                source_uri: None,
+                status: JobItemStatus::Succeeded,
+                chunks_created: 1,
+                byte_len: 0,
+                error: None,
+            })
+            .collect();
+        let _ = self.catalog.save_job(&JobRecord {
+            job_id: record.run_id.clone(),
+            kind: JobKind::Distill,
+            status: JobStatus::Succeeded,
+            bucket: record.bucket.clone(),
+            source_uri: Some(record.extractor.clone()),
+            storage_mode: None,
+            started_at_ms: record.started_at_ms,
+            finished_at_ms: Some(Utc::now().timestamp_millis()),
+            duration_ms: record.duration_ms as f64,
+            total_items: record.core_evaluated,
+            succeeded_count: record.promoted_count,
+            unchanged_count: record.shed_count,
+            failed_count: 0,
+            chunks_created: record.edges_linked,
+            summary: format!(
+                "+{} promoted · -{} shed · {} links ({})",
+                record.promoted_count, record.shed_count, record.edges_linked, record.extractor
+            ),
+            error: None,
+            items: job_items,
+        });
         Ok(record)
     }
 
@@ -3591,6 +3886,8 @@ impl MemoryStore {
     }
 
     pub fn verify(&self) -> Result<VerifyReport> {
+        let timer = Instant::now();
+        let started_at_ms = Utc::now().timestamp_millis();
         let cas_summary = self.cas.read().verify_all_segments()?;
         let (manifests_verified, versions_checked, mut cat_errors) = self
             .catalog
@@ -3599,7 +3896,7 @@ impl MemoryStore {
         let mut errors = cas_summary.errors;
         errors.append(&mut cat_errors);
 
-        Ok(VerifyReport {
+        let report = VerifyReport {
             ok: errors.is_empty(),
             segments_checked: cas_summary.segments_checked,
             chunks_verified: cas_summary.chunks_verified,
@@ -3607,7 +3904,42 @@ impl MemoryStore {
             versions_checked,
             bytes_verified: cas_summary.bytes_verified,
             errors,
-        })
+        };
+        let _ = self.catalog.save_job(&JobRecord {
+            job_id: format!("job_{}", &Uuid::now_v7().simple().to_string()[..16]),
+            kind: JobKind::Verify,
+            status: if report.ok { JobStatus::Succeeded } else { JobStatus::Failed },
+            bucket: "*".to_string(),
+            source_uri: None,
+            storage_mode: None,
+            started_at_ms,
+            finished_at_ms: Some(Utc::now().timestamp_millis()),
+            duration_ms: timer.elapsed().as_secs_f64() * 1000.0,
+            total_items: report.chunks_verified + report.manifests_verified,
+            succeeded_count: report.chunks_verified,
+            unchanged_count: report.manifests_verified,
+            failed_count: report.errors.len(),
+            chunks_created: 0,
+            summary: if report.ok {
+                format!("{} chunks · {} manifests verified (0 errors)", report.chunks_verified, report.manifests_verified)
+            } else {
+                format!("{} integrity error(s) found", report.errors.len())
+            },
+            error: report.errors.first().cloned(),
+            items: report
+                .errors
+                .iter()
+                .map(|e| JobItemOutcome {
+                    key: "verify".to_string(),
+                    source_uri: None,
+                    status: JobItemStatus::Failed,
+                    chunks_created: 0,
+                    byte_len: 0,
+                    error: Some(e.clone()),
+                })
+                .collect(),
+        });
+        Ok(report)
     }
 
     /// Analyzes live CAS pack utilization vs total on-disk bytes for compaction/GC telemetry.
@@ -3874,6 +4206,15 @@ impl MemoryStore {
         Ok(entries)
     }
 
+    fn read_object_bytes(&self, rec: &ObjectVersionRecord) -> Result<Vec<u8>> {
+        if rec.storage_mode == StorageMode::Reference {
+            if let Some(ref uri) = rec.source_uri {
+                return crate::storage::read_source_uri_bytes(uri);
+            }
+        }
+        self.read_manifest_bytes(&rec.manifest_hash)
+    }
+
     fn read_manifest_bytes(&self, manifest_hash_hex: &str) -> Result<Vec<u8>> {
         let manifest = self.catalog.get_manifest(manifest_hash_hex)?;
         let cas = self.cas.read();
@@ -3912,7 +4253,7 @@ impl MemoryStore {
         let data: &[u8] = match preloaded_data {
             Some(d) => d,
             None => {
-                owned_data = self.read_manifest_bytes(&rec.manifest_hash)?;
+                owned_data = self.read_object_bytes(&rec)?;
                 &owned_data
             }
         };

@@ -165,6 +165,35 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Ingest a folder or external storage URI (file://, s3://, gs://, az://) keeping files in place by default
+    IngestFolder {
+        /// Folder path or storage URI (e.g. ./docs, file:///abs/path, s3://bucket/prefix)
+        source_uri: String,
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long, default_value = "default")]
+        bucket: String,
+        /// Copy bytes into local CAS packs instead of referencing files in place
+        #[arg(long)]
+        copy: bool,
+        #[arg(long = "include")]
+        include_globs: Vec<String>,
+        #[arg(long = "exclude")]
+        exclude_globs: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List recorded background/ingest/distill/maintenance jobs
+    Jobs {
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Ingest a file or directory of files into a bucket
     Put {
         #[arg(long)]
@@ -657,6 +686,70 @@ fn execute(cli: Cli) -> Result<(), String> {
                     "Compact report: segments={}, live_chunks={}, live_bytes={}, total_pack_bytes={}, reclaimable_bytes={}",
                     rep.pack_segments, rep.live_chunks, rep.live_bytes, rep.total_pack_bytes, rep.reclaimable_bytes
                 );
+            }
+            Ok(())
+        }
+        Commands::IngestFolder {
+            source_uri,
+            path,
+            bucket,
+            copy,
+            include_globs,
+            exclude_globs,
+            json,
+        } => {
+            let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
+            let job = store
+                .ingest_source(ruminex_core::IngestSourceRequest {
+                    source_uri,
+                    bucket,
+                    keep_in_place: !copy,
+                    include_globs,
+                    exclude_globs,
+                    metadata: std::collections::BTreeMap::new(),
+                    index_now: true,
+                    max_file_bytes: None,
+                })
+                .map_err(|e| e.to_string())?;
+            if json {
+                print_json(&job)?;
+            } else {
+                println!("Job {} [{:?}] — {}", job.job_id, job.status, job.summary);
+                for item in &job.items {
+                    if let Some(ref err) = item.error {
+                        println!("  ✕ {} — {}", item.key, err);
+                    }
+                }
+            }
+            Ok(())
+        }
+        Commands::Jobs {
+            path,
+            kind,
+            limit,
+            json,
+        } => {
+            let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
+            let parsed = match kind.as_deref() {
+                Some("ingest") => Some(ruminex_core::JobKind::Ingest),
+                Some("distill") => Some(ruminex_core::JobKind::Distill),
+                Some("verify") => Some(ruminex_core::JobKind::Verify),
+                Some("compact") => Some(ruminex_core::JobKind::Compact),
+                Some("reembed") => Some(ruminex_core::JobKind::Reembed),
+                _ => None,
+            };
+            let jobs = store.list_jobs(parsed, limit).map_err(|e| e.to_string())?;
+            if json {
+                print_json(&jobs)?;
+            } else if jobs.is_empty() {
+                println!("No jobs recorded yet.");
+            } else {
+                for j in jobs {
+                    println!(
+                        "{}  [{:?}/{:?}]  {:.1}ms  {}",
+                        j.job_id, j.kind, j.status, j.duration_ms, j.summary
+                    );
+                }
             }
             Ok(())
         }

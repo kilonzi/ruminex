@@ -18,9 +18,9 @@ use futures_util::stream;
 use parking_lot::Mutex;
 use ruminex_core::{
     CreateDerivedMemoryRequest, DistillRunRecord, DistillSchedule, EmbedderConfig, EmbedderInfo,
-    EpisodeResult, ExtractorConfig, ExtractorInfo, MemoryStore, Metadata, PutEpisodeRequest,
-    RecallOptions, ReplaySuiteEntry, RuminationOptions, RuminexError, SchemaQueryOptions,
-    SchemaRegistration, TierPolicy, UpdateDerivedMemoryRequest,
+    EpisodeResult, ExtractorConfig, ExtractorInfo, IngestSourceRequest, JobKind, JobRecord,
+    MemoryStore, Metadata, PutEpisodeRequest, RecallOptions, ReplaySuiteEntry, RuminationOptions,
+    RuminexError, SchemaQueryOptions, SchemaRegistration, TierPolicy, UpdateDerivedMemoryRequest,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -141,6 +141,10 @@ enum WriteCmd {
     PutEpisode {
         req: PutEpisodeRequest,
         reply: oneshot::Sender<ruminex_core::Result<EpisodeResult>>,
+    },
+    IngestSource {
+        req: IngestSourceRequest,
+        reply: oneshot::Sender<ruminex_core::Result<JobRecord>>,
     },
 }
 
@@ -339,6 +343,10 @@ impl AppState {
                             let res = writer_store.put_episode(req);
                             let _ = reply.send(res);
                         }
+                        WriteCmd::IngestSource { req, reply } => {
+                            let res = writer_store.ingest_source(req);
+                            let _ = reply.send(res);
+                        }
                     }
                 }
             })
@@ -403,6 +411,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/distill/run", post(handle_run_distill))
         .route("/distill/preview", post(handle_distill_preview))
         .route("/episodes", post(handle_put_episode))
+        .route("/jobs", get(handle_list_jobs))
+        .route("/jobs/ingest", post(handle_ingest_source))
+        .route("/jobs/{job_id}", get(handle_get_job))
         .route("/compact", post(handle_compact))
         .route(
             "/extractor",
@@ -1732,6 +1743,74 @@ async fn handle_put_episode(
                 serde_json::json!({ "session_id": session, "key": res.version.key }),
             );
             (StatusCode::CREATED, Json(res)).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+#[derive(Deserialize)]
+struct ListJobsQuery {
+    kind: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn handle_list_jobs(
+    State(state): State<AppState>,
+    Query(q): Query<ListJobsQuery>,
+) -> Response {
+    let kind = match q.kind.as_deref() {
+        Some("ingest") => Some(JobKind::Ingest),
+        Some("distill") => Some(JobKind::Distill),
+        Some("verify") => Some(JobKind::Verify),
+        Some("compact") => Some(JobKind::Compact),
+        Some("reembed") => Some(JobKind::Reembed),
+        _ => None,
+    };
+    let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let store = Arc::clone(&state.store);
+    run_blocking_json(move || store.list_jobs(kind, limit)).await
+}
+
+async fn handle_get_job(
+    State(state): State<AppState>,
+    AxumPath(job_id): AxumPath<String>,
+) -> Response {
+    let store = Arc::clone(&state.store);
+    run_blocking_json(move || store.get_job(&job_id)).await
+}
+
+async fn handle_ingest_source(
+    State(state): State<AppState>,
+    Json(req): Json<IngestSourceRequest>,
+) -> Response {
+    let bucket = req.bucket.clone();
+    let uri = req.source_uri.clone();
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::IngestSource { req, reply })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(job)) => {
+            state.emit_event(
+                "ingest",
+                &bucket,
+                format!("Ingest '{}': {}", uri, job.summary),
+                serde_json::json!({
+                    "job_id": job.job_id,
+                    "source_uri": uri,
+                    "succeeded": job.succeeded_count,
+                    "unchanged": job.unchanged_count,
+                    "failed": job.failed_count,
+                    "chunks": job.chunks_created
+                }),
+            );
+            (StatusCode::CREATED, Json(job)).into_response()
         }
         Ok(Err(e)) => map_core_err(e),
         Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),

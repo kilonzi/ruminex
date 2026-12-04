@@ -165,6 +165,14 @@ pub struct ObjectManifest {
     pub ingested_epoch: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageMode {
+    #[default]
+    Cas,
+    Reference,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ObjectVersionRecord {
     pub bucket: String,
@@ -184,6 +192,10 @@ pub struct ObjectVersionRecord {
     pub superseded_by: Option<String>,
     #[serde(default)]
     pub deleted_epoch: Option<u64>,
+    #[serde(default)]
+    pub source_uri: Option<String>,
+    #[serde(default)]
+    pub storage_mode: StorageMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,6 +211,10 @@ pub struct ObjectVersion {
     pub span_count: usize,
     pub created_at_ms: i64,
     pub ingested_epoch: u64,
+    #[serde(default)]
+    pub source_uri: Option<String>,
+    #[serde(default)]
+    pub storage_mode: StorageMode,
 }
 
 impl From<&ObjectVersionRecord> for ObjectVersion {
@@ -215,6 +231,8 @@ impl From<&ObjectVersionRecord> for ObjectVersion {
             span_count: r.span_count,
             created_at_ms: r.created_at_ms,
             ingested_epoch: r.ingested_epoch,
+            source_uri: r.source_uri.clone(),
+            storage_mode: r.storage_mode,
         }
     }
 }
@@ -1523,6 +1541,126 @@ pub struct DistillRunRecord {
     pub duration_ms: u64,
     #[serde(default)]
     pub note: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// Unified Jobs Ledger & External Storage Ingestion
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobKind {
+    Ingest,
+    Distill,
+    Verify,
+    Compact,
+    Reembed,
+}
+
+impl JobKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            JobKind::Ingest => "ingest",
+            JobKind::Distill => "distill",
+            JobKind::Verify => "verify",
+            JobKind::Compact => "compact",
+            JobKind::Reembed => "reembed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobStatus {
+    Running,
+    Succeeded,
+    Partial,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobItemStatus {
+    Succeeded,
+    Unchanged,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobItemOutcome {
+    pub key: String,
+    #[serde(default)]
+    pub source_uri: Option<String>,
+    pub status: JobItemStatus,
+    #[serde(default)]
+    pub chunks_created: usize,
+    #[serde(default)]
+    pub byte_len: u64,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobRecord {
+    pub job_id: String,
+    pub kind: JobKind,
+    pub status: JobStatus,
+    pub bucket: String,
+    #[serde(default)]
+    pub source_uri: Option<String>,
+    #[serde(default)]
+    pub storage_mode: Option<StorageMode>,
+    pub started_at_ms: i64,
+    #[serde(default)]
+    pub finished_at_ms: Option<i64>,
+    #[serde(default)]
+    pub duration_ms: f64,
+    #[serde(default)]
+    pub total_items: usize,
+    #[serde(default)]
+    pub succeeded_count: usize,
+    #[serde(default)]
+    pub unchanged_count: usize,
+    #[serde(default)]
+    pub failed_count: usize,
+    #[serde(default)]
+    pub chunks_created: usize,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub items: Vec<JobItemOutcome>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IngestSourceRequest {
+    pub source_uri: String,
+    #[serde(default = "default_bucket_name")]
+    pub bucket: String,
+    /// When true (default), files stay in place on disk/S3/GCS and Ruminex stores `source_uri` + byte offsets.
+    /// When false, file bytes are copied into local BLAKE3 CAS pack segments.
+    #[serde(default = "default_true_val")]
+    pub keep_in_place: bool,
+    #[serde(default)]
+    pub include_globs: Vec<String>,
+    #[serde(default)]
+    pub exclude_globs: Vec<String>,
+    #[serde(default)]
+    pub metadata: Metadata,
+    #[serde(default = "default_true_val")]
+    pub index_now: bool,
+    /// Optional max file size in bytes (default 10 MB).
+    #[serde(default)]
+    pub max_file_bytes: Option<u64>,
+}
+
+fn default_bucket_name() -> String {
+    "default".to_string()
+}
+
+fn default_true_val() -> bool {
+    true
 }
 
 pub fn validate_bucket(bucket: &str) -> Result<()> {

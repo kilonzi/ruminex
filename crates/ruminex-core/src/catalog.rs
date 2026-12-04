@@ -39,6 +39,7 @@ const SCHEMA_CACHE: TableDefinition<&str, &[u8]> = TableDefinition::new("schema_
 const REPLAY_LOGS: TableDefinition<&str, &[u8]> = TableDefinition::new("replay_logs");
 const DISTILL_RUNS: TableDefinition<&str, &[u8]> = TableDefinition::new("distill_runs");
 const DISTILL_SCHEDULES: TableDefinition<&str, &[u8]> = TableDefinition::new("distill_schedules");
+const JOBS: TableDefinition<&str, &[u8]> = TableDefinition::new("jobs");
 
 #[derive(Debug, Clone)]
 pub struct CatalogMeta {
@@ -1790,6 +1791,71 @@ impl Catalog {
         write_txn.commit()?;
         Ok(restored)
     }
+
+    pub fn get_latest_version_record_opt(
+        &self,
+        bucket: &str,
+        key: &str,
+    ) -> Result<Option<ObjectVersionRecord>> {
+        let read_txn = self.db.begin_read()?;
+        let latest = read_txn.open_table(OBJECTS_LATEST)?;
+        let bk = bucket_item_key(bucket, key);
+        let Some(vid) = latest.get(bk.as_str())? else {
+            return Ok(None);
+        };
+        let vid_str = vid.value().to_string();
+        let versions = read_txn.open_table(OBJECT_VERSIONS)?;
+        let vk = version_key(bucket, key, &vid_str);
+        let Some(raw) = versions.get(vk.as_str())? else {
+            return Ok(None);
+        };
+        let rec: ObjectVersionRecord = serde_json::from_slice(raw.value())?;
+        Ok(Some(rec))
+    }
+
+    pub fn save_job(&self, job: &crate::types::JobRecord) -> Result<()> {
+        let bytes = serde_json::to_vec(job)?;
+        let write_txn = self.db.begin_write()?;
+        {
+            let mut tbl = write_txn.open_table(JOBS)?;
+            tbl.insert(job.job_id.as_str(), bytes.as_slice())?;
+        }
+        write_txn.commit()?;
+        Ok(())
+    }
+
+    pub fn get_job(&self, job_id: &str) -> Result<crate::types::JobRecord> {
+        let read_txn = self.db.begin_read()?;
+        let tbl = read_txn.open_table(JOBS)?;
+        let raw = tbl
+            .get(job_id)?
+            .ok_or_else(|| RuminexError::NotFound(format!("job {job_id}")))?;
+        Ok(serde_json::from_slice(raw.value())?)
+    }
+
+    pub fn list_jobs(
+        &self,
+        kind: Option<crate::types::JobKind>,
+        limit: usize,
+    ) -> Result<Vec<crate::types::JobRecord>> {
+        let read_txn = self.db.begin_read()?;
+        let tbl = read_txn.open_table(JOBS)?;
+        let mut out = Vec::new();
+        for entry in tbl.iter()? {
+            let (_, val) = entry?;
+            if let Ok(rec) = serde_json::from_slice::<crate::types::JobRecord>(val.value()) {
+                if let Some(k) = kind {
+                    if rec.kind != k {
+                        continue;
+                    }
+                }
+                out.push(rec);
+            }
+        }
+        out.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
+        out.truncate(limit.max(1));
+        Ok(out)
+    }
 }
 
 fn ensure_all_tables(write_txn: &redb::WriteTransaction) -> Result<()> {
@@ -1812,6 +1878,7 @@ fn ensure_all_tables(write_txn: &redb::WriteTransaction) -> Result<()> {
     let _ = write_txn.open_table(REPLAY_LOGS)?;
     let _ = write_txn.open_table(DISTILL_RUNS)?;
     let _ = write_txn.open_table(DISTILL_SCHEDULES)?;
+    let _ = write_txn.open_table(JOBS)?;
     Ok(())
 }
 

@@ -750,3 +750,48 @@ class MemoryStore:
             return VerifyReport.from_dict(self._http._request_json("POST", "/v1/verify", {}))
         assert self._native is not None
         return VerifyReport.from_dict(json.loads(self._native.verify()))
+
+    def ingest_source(
+        self,
+        source_uri: str,
+        *,
+        bucket: str = "default",
+        keep_in_place: bool = True,
+        include_globs: list[str] | None = None,
+        exclude_globs: list[str] | None = None,
+        metadata: Mapping[str, str] | None = None,
+        index_now: bool = True,
+        max_file_bytes: int | None = None,
+    ) -> dict[str, Any]:
+        """Ingest a folder or external storage URI (file://, s3://, gs://, az://).
+
+        Keeps files in place by default (reference mode), chunks & indexes them,
+        and returns a persistent JobRecord with per-document success/unchanged/failure details.
+        """
+        payload: dict[str, Any] = {
+            "source_uri": source_uri,
+            "bucket": bucket,
+            "keep_in_place": bool(keep_in_place),
+            "include_globs": list(include_globs or []),
+            "exclude_globs": list(exclude_globs or []),
+            "metadata": {str(k): str(v) for k, v in (metadata or {}).items()},
+            "index_now": bool(index_now),
+            "max_file_bytes": max_file_bytes,
+        }
+        if self._http is not None:
+            return self._http._request_json("POST", "/v1/jobs/ingest", payload)
+        assert self._native is not None
+        return json.loads(self._native.ingest_source(json.dumps(payload)))
+
+    def list_jobs(self, *, kind: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        if self._http is not None:
+            qs = f"?limit={int(limit)}" + (f"&kind={kind}" if kind else "")
+            return self._http._request_json("GET", f"/v1/jobs{qs}")
+        assert self._native is not None
+        return json.loads(self._native.list_jobs(kind, int(limit)))
+
+    def get_job(self, job_id: str) -> dict[str, Any]:
+        if self._http is not None:
+            return self._http._request_json("GET", f"/v1/jobs/{job_id}")
+        assert self._native is not None
+        return json.loads(self._native.get_job(job_id))

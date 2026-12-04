@@ -4,10 +4,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+default = []
+s3 = ["dep:object_store", "object_store/aws", "dep:tokio", "dep:futures"]
+gcs = ["dep:object_store", "object_store/gcp", "dep:tokio", "dep:futures"]
+azure = ["dep:object_store", "object_store/azure", "dep:tokio", "dep:futures"]
+cloud = ["s3", "gcs", "azure"]
+
 [dependencies]
 base64.workspace = true
 blake3.workspace = true
 chrono.workspace = true
+globset.workspace = true
 memmap2.workspace = true
 parking_lot.workspace = true
 redb.workspace = true
@@ -18,6 +26,10 @@ tantivy.workspace = true
 thiserror.workspace = true
 ureq.workspace = true
 uuid.workspace = true
+walkdir.workspace = true
+object_store = { version = "0.11", optional = true }
+tokio = { workspace = true, optional = true }
+futures = { version = "0.3", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

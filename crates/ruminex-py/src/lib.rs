@@ -587,6 +587,42 @@ impl NativeStore {
         let report = py.detach(move || store.verify()).map_err(map_err)?;
         serde_json::to_string(&report).map_err(|e| PyRuminexError::new_err(e.to_string()))
     }
+
+    fn ingest_source(&self, py: Python<'_>, req_json: String) -> PyResult<String> {
+        let store = Arc::clone(&self.inner);
+        let job = py
+            .detach(move || -> ruminex_core::Result<_> {
+                let req: ruminex_core::IngestSourceRequest = serde_json::from_str(&req_json)?;
+                store.ingest_source(req)
+            })
+            .map_err(map_err)?;
+        serde_json::to_string(&job).map_err(|e| PyRuminexError::new_err(e.to_string()))
+    }
+
+    #[pyo3(signature = (kind = None, limit = 50))]
+    fn list_jobs(&self, py: Python<'_>, kind: Option<String>, limit: usize) -> PyResult<String> {
+        let store = Arc::clone(&self.inner);
+        let parsed = match kind.as_deref() {
+            Some("ingest") => Some(ruminex_core::JobKind::Ingest),
+            Some("distill") => Some(ruminex_core::JobKind::Distill),
+            Some("verify") => Some(ruminex_core::JobKind::Verify),
+            Some("compact") => Some(ruminex_core::JobKind::Compact),
+            Some("reembed") => Some(ruminex_core::JobKind::Reembed),
+            _ => None,
+        };
+        let jobs = py
+            .detach(move || store.list_jobs(parsed, limit))
+            .map_err(map_err)?;
+        serde_json::to_string(&jobs).map_err(|e| PyRuminexError::new_err(e.to_string()))
+    }
+
+    fn get_job(&self, py: Python<'_>, job_id: String) -> PyResult<String> {
+        let store = Arc::clone(&self.inner);
+        let job = py
+            .detach(move || store.get_job(&job_id))
+            .map_err(map_err)?;
+        serde_json::to_string(&job).map_err(|e| PyRuminexError::new_err(e.to_string()))
+    }
 }
 
 #[pyfunction]
