@@ -17,10 +17,12 @@ use base64::Engine;
 use futures_util::stream;
 use parking_lot::Mutex;
 use ruminex_core::{
-    CreateDerivedMemoryRequest, DistillRunRecord, DistillSchedule, EmbedderConfig, EmbedderInfo,
-    EpisodeResult, ExtractorConfig, ExtractorInfo, IngestSourceRequest, JobKind, JobRecord,
-    MemoryStore, Metadata, PutEpisodeRequest, RecallOptions, ReplaySuiteEntry, RuminationOptions,
-    RuminexError, SchemaQueryOptions, SchemaRegistration, TierPolicy, UpdateDerivedMemoryRequest,
+    CreateDataSourceRequest, CreateDerivedMemoryRequest, DataSourceRecord, DistillRunRecord,
+    DistillSchedule, EmbedderConfig, EmbedderInfo, EpisodeResult, ExtractorConfig, ExtractorInfo,
+    IngestSourceRequest, JobKind, JobRecord, MemoryStore, Metadata, PutEpisodeRequest,
+    RecallOptions, ReplaySuiteEntry, RuminationOptions, RuminexError, SchemaQueryOptions,
+    SchemaRegistration, ShedStaleReport, SnapshotSummary, StorageMode, TierPolicy,
+    UpdateDataSourceRequest, UpdateDerivedMemoryRequest,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -113,7 +115,36 @@ enum WriteCmd {
     RunDistillSchedule {
         schedule_id: String,
         trigger: String,
-        reply: oneshot::Sender<ruminex_core::Result<DistillRunRecord>>,
+        reply: oneshot::Sender<ruminex_core::Result<JobRecord>>,
+    },
+    CreateBucket {
+        bucket: String,
+        reply: oneshot::Sender<ruminex_core::Result<bool>>,
+    },
+    CreateDataSource {
+        req: CreateDataSourceRequest,
+        reply: oneshot::Sender<ruminex_core::Result<(DataSourceRecord, Option<JobRecord>)>>,
+    },
+    UpdateDataSource {
+        source_id: String,
+        req: UpdateDataSourceRequest,
+        reply: oneshot::Sender<ruminex_core::Result<DataSourceRecord>>,
+    },
+    DeleteDataSource {
+        source_id: String,
+        reply: oneshot::Sender<ruminex_core::Result<bool>>,
+    },
+    SyncDataSource {
+        source_id: String,
+        reply: oneshot::Sender<ruminex_core::Result<JobRecord>>,
+    },
+    ShedStaleMemories {
+        bucket: String,
+        reply: oneshot::Sender<ruminex_core::Result<ShedStaleReport>>,
+    },
+    ImportSnapshot {
+        bytes: Vec<u8>,
+        reply: oneshot::Sender<ruminex_core::Result<SnapshotSummary>>,
     },
     SetExtractor {
         config: ExtractorConfig,
@@ -162,6 +193,7 @@ pub struct AppState {
     store: Arc<MemoryStore>,
     writer_tx: mpsc::Sender<WriteCmd>,
     events_tx: broadcast::Sender<ServerEvent>,
+    watch_reload_tx: broadcast::Sender<()>,
     recent_events: Arc<Mutex<VecDeque<ServerEvent>>>,
     webhook_url: Option<String>,
     token: Option<String>,
@@ -203,6 +235,7 @@ impl AppState {
     pub fn new(store: Arc<MemoryStore>, token: Option<String>, ui_enabled: bool) -> Self {
         let (writer_tx, mut writer_rx) = mpsc::channel::<WriteCmd>(1024);
         let (events_tx, _) = broadcast::channel::<ServerEvent>(256);
+        let (watch_reload_tx, _) = broadcast::channel::<()>(32);
         let recent_events = Arc::new(Mutex::new(VecDeque::with_capacity(48)));
         let webhook_url = std::env::var("RUMINEX_WEBHOOK_URL")
             .ok()
@@ -305,7 +338,39 @@ impl AppState {
                             trigger,
                             reply,
                         } => {
-                            let res = writer_store.run_distill_schedule(&schedule_id, &trigger);
+                            let res = writer_store.run_schedule(&schedule_id, &trigger);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::CreateBucket { bucket, reply } => {
+                            let res = writer_store.create_bucket(&bucket);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::CreateDataSource { req, reply } => {
+                            let res = writer_store.create_data_source(req);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::UpdateDataSource {
+                            source_id,
+                            req,
+                            reply,
+                        } => {
+                            let res = writer_store.update_data_source(&source_id, req);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::DeleteDataSource { source_id, reply } => {
+                            let res = writer_store.delete_data_source(&source_id);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::SyncDataSource { source_id, reply } => {
+                            let res = writer_store.sync_data_source(&source_id);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::ShedStaleMemories { bucket, reply } => {
+                            let res = writer_store.shed_stale_memories(&bucket);
+                            let _ = reply.send(res);
+                        }
+                        WriteCmd::ImportSnapshot { bytes, reply } => {
+                            let res = writer_store.import_snapshot_bytes(&bytes);
                             let _ = reply.send(res);
                         }
                         WriteCmd::SetExtractor { config, reply } => {
@@ -356,6 +421,7 @@ impl AppState {
             store,
             writer_tx,
             events_tx,
+            watch_reload_tx,
             recent_events,
             webhook_url,
             token,
@@ -368,7 +434,16 @@ pub fn build_router(state: AppState) -> Router {
     let api_routes = Router::new()
         .route("/stats", get(handle_stats))
         .route("/embedder", get(handle_get_embedder).post(handle_set_embedder))
-        .route("/buckets", get(handle_buckets))
+        .route("/buckets", get(handle_buckets).post(handle_create_bucket))
+        .route("/fs/browse", get(handle_fs_browse))
+        .route("/sources", get(handle_list_sources).post(handle_create_source))
+        .route(
+            "/sources/{source_id}",
+            axum::routing::patch(handle_update_source).delete(handle_delete_source),
+        )
+        .route("/sources/{source_id}/sync", post(handle_sync_source))
+        .route("/snapshot/export", get(handle_export_snapshot))
+        .route("/snapshot/import", post(handle_import_snapshot))
         .route("/epochs", get(handle_epochs))
         .route("/epochs/{epoch}/snapshot", get(handle_epoch_snapshot))
         .route("/verify", post(handle_verify))
@@ -423,6 +498,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/memories", post(handle_create_memory))
         .route("/memories/{bucket}", get(handle_list_memories))
         .route(
+            "/memories/{bucket}/shed-stale",
+            post(handle_shed_stale_memories),
+        )
+        .route(
             "/memories/{bucket}/{memory_id}",
             axum::routing::patch(handle_update_memory),
         )
@@ -473,6 +552,7 @@ pub fn run_server_blocking(
         );
         let state = AppState::new(store, config.token, config.enable_ui);
         spawn_distill_scheduler(state.clone());
+        spawn_source_watcher(state.clone());
         let app = build_router(state);
         axum::serve(listener, app)
             .with_graceful_shutdown(async {
@@ -928,6 +1008,31 @@ async fn handle_get_object_or_subresource(
             {
                 headers.insert("x-ruminex-version-json", v);
             }
+            let mode_str = match obj_ver.storage_mode {
+                StorageMode::Reference => "reference",
+                StorageMode::Cas => "cas",
+            };
+            headers.insert("x-ruminex-storage-mode", HeaderValue::from_static(mode_str));
+            let drifted = obj_ver.storage_mode == StorageMode::Reference
+                && blake3::hash(&bytes).to_hex().as_str() != obj_ver.content_hash.as_str();
+            headers.insert(
+                "x-ruminex-drift",
+                HeaderValue::from_static(if drifted { "true" } else { "false" }),
+            );
+            if let Some(ref suri) = obj_ver.source_uri {
+                if let Ok(v) = HeaderValue::from_str(suri) {
+                    headers.insert("x-ruminex-source-uri", v);
+                }
+            }
+            if let Some(ref sid) = obj_ver.source_id {
+                if let Ok(v) = HeaderValue::from_str(sid) {
+                    headers.insert("x-ruminex-source-id", v);
+                }
+            }
+            headers.insert(
+                header::ACCESS_CONTROL_EXPOSE_HEADERS,
+                HeaderValue::from_static("x-ruminex-version-id,x-ruminex-content-hash,x-ruminex-storage-mode,x-ruminex-drift,x-ruminex-source-uri,x-ruminex-source-id"),
+            );
             (StatusCode::OK, headers, bytes).into_response()
         }
         Ok(Err(e)) => map_core_err(e),
@@ -1201,11 +1306,20 @@ fn spawn_distill_scheduler(state: AppState) {
                 }
                 if let Some(next_ms) = sched.next_run_ms {
                     if now_ms >= next_ms {
+                        let start_kind = if sched.job_kind == JobKind::Distill {
+                            "distill_start"
+                        } else {
+                            "job_start"
+                        };
                         state.emit_event(
-                            "distill_start",
+                            start_kind,
                             &sched.bucket,
-                            format!("Scheduled Distill started ({})", sched.name),
-                            serde_json::json!({ "schedule_id": sched.schedule_id, "trigger": "scheduled" }),
+                            format!("Scheduled {} started ({})", sched.job_kind.as_str(), sched.name),
+                            serde_json::json!({
+                                "schedule_id": sched.schedule_id,
+                                "job_kind": sched.job_kind.as_str(),
+                                "trigger": "scheduled"
+                            }),
                         );
                         let (reply, rx) = oneshot::channel();
                         let _ = state
@@ -1216,20 +1330,142 @@ fn spawn_distill_scheduler(state: AppState) {
                                 reply,
                             })
                             .await;
-                        if let Ok(Ok(rec)) = rx.await {
+                        if let Ok(Ok(job)) = rx.await {
+                            let done_kind = if job.kind == JobKind::Distill {
+                                "distill_done"
+                            } else {
+                                "job_done"
+                            };
                             state.emit_event(
-                                "distill_done",
-                                &rec.bucket,
-                                format!(
-                                    "Scheduled Distill ({}) → +{} promoted, -{} shed ({}ms)",
-                                    rec.extractor, rec.promoted_count, rec.shed_count, rec.duration_ms
-                                ),
-                                serde_json::to_value(&rec).unwrap_or_default(),
+                                done_kind,
+                                &job.bucket,
+                                format!("Scheduled {} ({}) → {}", job.kind.as_str(), sched.name, job.summary),
+                                serde_json::to_value(&job).unwrap_or_default(),
                             );
                             eprintln!(
-                                "ruminex scheduled distill complete: schedule={} run={} promoted={} shed={}",
-                                sched.name, rec.run_id, rec.promoted_count, rec.shed_count
+                                "ruminex scheduled job complete: schedule={} kind={} job={} summary={}",
+                                sched.name, job.kind.as_str(), job.job_id, job.summary
                             );
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn spawn_source_watcher(state: AppState) {
+    use notify::{EventKind, RecursiveMode, Watcher};
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    tokio::spawn(async move {
+        let mut reload_rx = state.watch_reload_tx.subscribe();
+        let (fs_tx, mut fs_rx) = mpsc::unbounded_channel::<Vec<PathBuf>>();
+
+        let mut watcher_opt = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(ev) = res {
+                let interesting = matches!(
+                    ev.kind,
+                    EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
+                );
+                if interesting && !ev.paths.is_empty() {
+                    let _ = fs_tx.send(ev.paths);
+                }
+            }
+        })
+        .ok();
+
+        let mut watched_dirs: Vec<(PathBuf, String, String, String)> = Vec::new(); // (root_path, source_id, bucket, name)
+
+        let load_watches = |watcher_opt: &mut Option<notify::RecommendedWatcher>,
+                            watched_dirs: &mut Vec<(PathBuf, String, String, String)>,
+                            sources: Vec<DataSourceRecord>| {
+            if let Some(ref mut w) = watcher_opt {
+                for (old_p, _, _, _) in watched_dirs.drain(..) {
+                    let _ = w.unwatch(&old_p);
+                }
+                for ds in sources {
+                    if !ds.watch_enabled || ds.connector != "file" {
+                        continue;
+                    }
+                    if let Ok(p) = ruminex_core::uri_to_local_path(&ds.source_uri) {
+                        if p.exists() {
+                            let canonical = p.canonicalize().unwrap_or(p);
+                            if w.watch(&canonical, RecursiveMode::Recursive).is_ok() {
+                                watched_dirs.push((canonical, ds.source_id, ds.bucket, ds.name));
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        // Initial load of watched local sources
+        {
+            let store = Arc::clone(&state.store);
+            if let Ok(Ok(sources)) =
+                tokio::task::spawn_blocking(move || store.list_data_sources(None)).await
+            {
+                load_watches(&mut watcher_opt, &mut watched_dirs, sources);
+            }
+        }
+
+        let mut dirty_sources: HashMap<String, (Instant, String, String)> = HashMap::new();
+        let mut debounce_tick = tokio::time::interval(Duration::from_millis(750));
+
+        loop {
+            tokio::select! {
+                _ = reload_rx.recv() => {
+                    let store = Arc::clone(&state.store);
+                    if let Ok(Ok(sources)) = tokio::task::spawn_blocking(move || store.list_data_sources(None)).await {
+                        load_watches(&mut watcher_opt, &mut watched_dirs, sources);
+                    }
+                }
+                Some(paths) = fs_rx.recv() => {
+                    let now = Instant::now();
+                    for p in paths {
+                        // Ignore dotfiles/temp swap files
+                        if p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|n| n.starts_with('.') || n.ends_with('~') || n.ends_with(".tmp"))
+                            .unwrap_or(false)
+                        {
+                            continue;
+                        }
+                        for (root, sid, bucket, name) in &watched_dirs {
+                            if p.starts_with(root) {
+                                dirty_sources.insert(sid.clone(), (now, bucket.clone(), name.clone()));
+                            }
+                        }
+                    }
+                }
+                _ = debounce_tick.tick() => {
+                    let now = Instant::now();
+                    let ready: Vec<(String, String, String)> = dirty_sources
+                        .iter()
+                        .filter(|(_, (t, _, _))| now.duration_since(*t) >= Duration::from_millis(1200))
+                        .map(|(sid, (_, b, n))| (sid.clone(), b.clone(), n.clone()))
+                        .collect();
+                    for (sid, bucket, name) in ready {
+                        dirty_sources.remove(&sid);
+                        state.emit_event(
+                            "job_start",
+                            &bucket,
+                            format!("Watcher syncing '{name}'…"),
+                            serde_json::json!({ "source_id": sid, "job_kind": "ingest", "trigger": "watch" }),
+                        );
+                        let (reply, rx) = oneshot::channel();
+                        if state.writer_tx.send(WriteCmd::SyncDataSource { source_id: sid.clone(), reply }).await.is_ok() {
+                            if let Ok(Ok(job)) = rx.await {
+                                state.emit_event(
+                                    "ingest",
+                                    &job.bucket,
+                                    format!("Watcher synced '{name}': {}", job.summary),
+                                    serde_json::to_value(&job).unwrap_or_default(),
+                                );
+                            }
                         }
                     }
                 }
@@ -1313,9 +1549,9 @@ async fn handle_run_distill_schedule(
     AxumPath(schedule_id): AxumPath<String>,
 ) -> Response {
     state.emit_event(
-        "distill_start",
+        "job_start",
         "default",
-        format!("Running Distill schedule {schedule_id}"),
+        format!("Running schedule {schedule_id}…"),
         serde_json::json!({ "schedule_id": schedule_id, "trigger": "manual" }),
     );
     let (reply, rx) = oneshot::channel();
@@ -1332,17 +1568,26 @@ async fn handle_run_distill_schedule(
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
     }
     match rx.await {
-        Ok(Ok(rec)) => {
+        Ok(Ok(job)) => {
+            let ev_kind = if job.kind == JobKind::Distill {
+                "distill_done"
+            } else {
+                "job_done"
+            };
+            let mut val = serde_json::to_value(&job).unwrap_or_default();
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("trigger".to_string(), serde_json::json!("manual"));
+                obj.insert("run_id".to_string(), serde_json::json!(job.job_id));
+                obj.insert("promoted_count".to_string(), serde_json::json!(job.succeeded_count));
+                obj.insert("shed_count".to_string(), serde_json::json!(job.unchanged_count));
+            }
             state.emit_event(
-                "distill_done",
-                &rec.bucket,
-                format!(
-                    "Schedule Distill ({}) → +{} statements, -{} shed ({}ms)",
-                    rec.extractor, rec.promoted_count, rec.shed_count, rec.duration_ms
-                ),
-                serde_json::to_value(&rec).unwrap_or_default(),
+                ev_kind,
+                &job.bucket,
+                format!("Schedule {} → {}", job.kind.as_str(), job.summary),
+                val.clone(),
             );
-            Json(rec).into_response()
+            Json(val).into_response()
         }
         Ok(Err(e)) => map_core_err(e),
         Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
@@ -1947,4 +2192,344 @@ fn map_core_err(err: RuminexError) -> Response {
 
 fn error_response(status: StatusCode, msg: &str) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
+}
+
+// ---------------------------------------------------------------------------
+// Local Filesystem Browser, Buckets, Data Sources, Shed Stale, Snapshot APIs
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct FsBrowseQuery {
+    path: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FsBrowseEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size: u64,
+    modified_ms: i64,
+}
+
+async fn handle_fs_browse(Query(q): Query<FsBrowseQuery>) -> Response {
+    let target = q
+        .path
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            if let Some(rest) = s.strip_prefix("~/") {
+                if let Ok(home) = std::env::var("HOME") {
+                    return std::path::PathBuf::from(home).join(rest);
+                }
+            } else if s == "~" {
+                if let Ok(home) = std::env::var("HOME") {
+                    return std::path::PathBuf::from(home);
+                }
+            }
+            std::path::PathBuf::from(s)
+        })
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from(".")));
+
+    match tokio::task::spawn_blocking(move || -> std::result::Result<serde_json::Value, String> {
+        let canonical = target.canonicalize().map_err(|e| format!("cannot access {}: {e}", target.display()))?;
+        if !canonical.is_dir() {
+            return Err(format!("not a directory: {}", canonical.display()));
+        }
+        let parent = canonical.parent().map(|p| p.to_string_lossy().to_string());
+        let mut entries = Vec::new();
+        let read_dir = std::fs::read_dir(&canonical).map_err(|e| format!("read_dir failed: {e}"))?;
+        for item in read_dir.flatten() {
+            let name = item.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let p = item.path();
+            let Ok(meta) = item.metadata() else {
+                continue;
+            };
+            let is_dir = meta.is_dir();
+            if !is_dir && !meta.is_file() {
+                continue;
+            }
+            let modified_ms = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            entries.push(FsBrowseEntry {
+                name,
+                path: p.to_string_lossy().to_string(),
+                is_dir,
+                size: if is_dir { 0 } else { meta.len() },
+                modified_ms,
+            });
+        }
+        entries.sort_by(|a, b| {
+            b.is_dir
+                .cmp(&a.is_dir)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        let home = std::env::var("HOME").ok();
+        let cwd = std::env::current_dir()
+            .ok()
+            .map(|p| p.to_string_lossy().to_string());
+        Ok(serde_json::json!({
+            "path": canonical.to_string_lossy().to_string(),
+            "parent": parent,
+            "home": home,
+            "cwd": cwd,
+            "entries": entries,
+        }))
+    })
+    .await
+    {
+        Ok(Ok(val)) => Json(val).into_response(),
+        Ok(Err(msg)) => error_response(StatusCode::BAD_REQUEST, &msg),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct CreateBucketBody {
+    bucket: String,
+}
+
+async fn handle_create_bucket(
+    State(state): State<AppState>,
+    Json(body): Json<CreateBucketBody>,
+) -> Response {
+    let bucket = body.bucket.trim().to_string();
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::CreateBucket {
+            bucket: bucket.clone(),
+            reply,
+        })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(created)) => (
+            if created { StatusCode::CREATED } else { StatusCode::OK },
+            Json(serde_json::json!({ "bucket": bucket, "created": created })),
+        )
+            .into_response(),
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+#[derive(Deserialize)]
+struct ListSourcesQuery {
+    bucket: Option<String>,
+}
+
+async fn handle_list_sources(
+    State(state): State<AppState>,
+    Query(q): Query<ListSourcesQuery>,
+) -> Response {
+    let store = Arc::clone(&state.store);
+    run_blocking_json(move || store.list_data_sources(q.bucket.as_deref())).await
+}
+
+async fn handle_create_source(
+    State(state): State<AppState>,
+    Json(req): Json<CreateDataSourceRequest>,
+) -> Response {
+    let bucket = req.bucket.clone();
+    let name = req.name.clone().unwrap_or_else(|| req.source_uri.clone());
+    if req.sync_now {
+        state.emit_event(
+            "job_start",
+            &bucket,
+            format!("Syncing source '{name}'…"),
+            serde_json::json!({ "job_kind": "ingest", "trigger": "manual" }),
+        );
+    }
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::CreateDataSource { req, reply })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok((source, job))) => {
+            let _ = state.watch_reload_tx.send(());
+            if let Some(ref j) = job {
+                state.emit_event(
+                    "ingest",
+                    &j.bucket,
+                    format!("Source '{}': {}", source.name, j.summary),
+                    serde_json::to_value(j).unwrap_or_default(),
+                );
+            }
+            (
+                StatusCode::CREATED,
+                Json(serde_json::json!({ "source": source, "job": job })),
+            )
+                .into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+async fn handle_update_source(
+    State(state): State<AppState>,
+    AxumPath(source_id): AxumPath<String>,
+    Json(req): Json<UpdateDataSourceRequest>,
+) -> Response {
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::UpdateDataSource {
+            source_id,
+            req,
+            reply,
+        })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(source)) => {
+            let _ = state.watch_reload_tx.send(());
+            Json(source).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+async fn handle_delete_source(
+    State(state): State<AppState>,
+    AxumPath(source_id): AxumPath<String>,
+) -> Response {
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::DeleteDataSource { source_id, reply })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(deleted)) => {
+            let _ = state.watch_reload_tx.send(());
+            Json(serde_json::json!({ "deleted": deleted })).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+async fn handle_sync_source(
+    State(state): State<AppState>,
+    AxumPath(source_id): AxumPath<String>,
+) -> Response {
+    state.emit_event(
+        "job_start",
+        "default",
+        format!("Syncing source {source_id}…"),
+        serde_json::json!({ "source_id": source_id, "job_kind": "ingest", "trigger": "manual" }),
+    );
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::SyncDataSource { source_id, reply })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(job)) => {
+            state.emit_event(
+                "ingest",
+                &job.bucket,
+                format!("Synced source: {}", job.summary),
+                serde_json::to_value(&job).unwrap_or_default(),
+            );
+            Json(job).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+async fn handle_shed_stale_memories(
+    State(state): State<AppState>,
+    AxumPath(bucket): AxumPath<String>,
+) -> Response {
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::ShedStaleMemories { bucket, reply })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(report)) => Json(report).into_response(),
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
+}
+
+async fn handle_export_snapshot(State(state): State<AppState>) -> Response {
+    let store = Arc::clone(&state.store);
+    match tokio::task::spawn_blocking(move || store.export_snapshot_bytes()).await {
+        Ok(Ok((bytes, _summary))) => {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/octet-stream"),
+            );
+            headers.insert(
+                header::CONTENT_DISPOSITION,
+                HeaderValue::from_static("attachment; filename=\"ruminex-backup.rmx\""),
+            );
+            (StatusCode::OK, headers, bytes).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn handle_import_snapshot(
+    State(state): State<AppState>,
+    body: axum::body::Bytes,
+) -> Response {
+    let (reply, rx) = oneshot::channel();
+    if state
+        .writer_tx
+        .send(WriteCmd::ImportSnapshot {
+            bytes: body.to_vec(),
+            reply,
+        })
+        .await
+        .is_err()
+    {
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+    }
+    match rx.await {
+        Ok(Ok(summary)) => {
+            let _ = state.watch_reload_tx.send(());
+            Json(summary).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+    }
 }

@@ -28,18 +28,18 @@ use crate::schema::{compute_schema_hash, project_span_text, validate_schema_fiel
 use crate::types::{
     compute_vitality, validate_bucket, validate_key, BucketGraph, BucketTelemetry,
     CachedProjection, ChunkRef, CompactReport, ConsolidationCandidate, CoreChunkItem,
-    CreateDerivedMemoryRequest, DistillPreview, DistillPreviewGroup, DistillRunRecord,
-    DistillSchedule, EdgeKind, EpisodeResult, EpochRecord, EpochSnapshot, ExpandedSpanItem,
-    ExpandedSpanWindow, ExtractorConfig, ExtractorInfo, GraphEdge, GraphNode, IndexStatus,
-    IndexStatusInfo, IngestSourceRequest, JobItemOutcome, JobItemStatus, JobKind, JobRecord,
-    JobStatus, LineageView, MemoryTier, Metadata, NeighborItem, NeighborsView,
-    ObjectManifest, ObjectSummary, ObjectVersion, ObjectVersionRecord, ProjectedRow,
+    CreateDataSourceRequest, CreateDerivedMemoryRequest, DataSourceRecord, DistillPreview,
+    DistillPreviewGroup, DistillRunRecord, DistillSchedule, EdgeKind, EpisodeResult, EpochRecord,
+    EpochSnapshot, ExpandedSpanItem, ExpandedSpanWindow, ExtractorConfig, ExtractorInfo,
+    GraphEdge, GraphNode, IndexStatus, IndexStatusInfo, IngestSourceRequest, JobItemOutcome,
+    JobItemStatus, JobKind, JobRecord, JobStatus, LineageView, MemoryTier, Metadata, NeighborItem,
+    NeighborsView, ObjectManifest, ObjectSummary, ObjectVersion, ObjectVersionRecord, ProjectedRow,
     PutEpisodeRequest, QueryTrace, RankDelta, RecallHit, RecallOptions, RecallResponse,
     ReplayDiffReport, ReplayQueryDiff, ReplayQueryResult, ReplayRunReport, ReplaySuiteEntry,
     RoutingCluster, RuminationMode, RuminationOptions, RuminationRun, SchemaDefinition,
-    SchemaQueryOptions, SchemaQueryResult, SchemaRegistration, SnapshotSummary, SourceRef,
-    SpanRecord, StorageMode, StoreStats, Tier1Memory, TierPolicy, UpdateDerivedMemoryRequest,
-    VerifyReport,
+    SchemaQueryOptions, SchemaQueryResult, SchemaRegistration, ShedStaleReport, SnapshotSummary,
+    SourceRef, SpanRecord, StorageMode, StoreStats, Tier1Memory, TierPolicy,
+    UpdateDataSourceRequest, UpdateDerivedMemoryRequest, VerifyReport,
 };
 use crate::vectors::BucketVectorStore;
 
@@ -287,6 +287,12 @@ impl MemoryStore {
         self.catalog.list_buckets()
     }
 
+    pub fn create_bucket(&self, bucket: &str) -> Result<bool> {
+        validate_bucket(bucket)?;
+        let _guard = self.write_lock.lock();
+        self.catalog.create_bucket(bucket)
+    }
+
     pub fn list_epochs(&self) -> Result<Vec<EpochRecord>> {
         self.catalog.list_epochs()
     }
@@ -335,6 +341,30 @@ impl MemoryStore {
         index_now: bool,
         source_uri: Option<String>,
         storage_mode: StorageMode,
+    ) -> Result<ObjectVersion> {
+        self.put_object_with_source_id(
+            bucket,
+            key,
+            data,
+            metadata,
+            index_now,
+            source_uri,
+            storage_mode,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_object_with_source_id(
+        &self,
+        bucket: &str,
+        key: &str,
+        data: &[u8],
+        metadata: Metadata,
+        index_now: bool,
+        source_uri: Option<String>,
+        storage_mode: StorageMode,
+        source_id: Option<String>,
     ) -> Result<ObjectVersion> {
         validate_bucket(bucket)?;
         validate_key(key)?;
@@ -415,6 +445,7 @@ impl MemoryStore {
             deleted_epoch: None,
             source_uri,
             storage_mode,
+            source_id,
         };
 
         let prev_version_id = self.catalog.commit_object_version(
@@ -464,40 +495,80 @@ impl MemoryStore {
         };
         let max_bytes = req.max_file_bytes.unwrap_or(10 * 1024 * 1024);
 
-        let entries = match connector.list(&req.source_uri, &req.include_globs, &req.exclude_globs) {
-            Ok(list) => list,
-            Err(err) => {
-                let job = JobRecord {
-                    job_id,
-                    kind: JobKind::Ingest,
-                    status: JobStatus::Failed,
-                    bucket: req.bucket.clone(),
-                    source_uri: Some(req.source_uri.clone()),
-                    storage_mode: Some(storage_mode),
-                    started_at_ms,
-                    finished_at_ms: Some(Utc::now().timestamp_millis()),
-                    duration_ms: timer.elapsed().as_secs_f64() * 1000.0,
-                    total_items: 0,
-                    succeeded_count: 0,
-                    unchanged_count: 0,
-                    failed_count: 1,
-                    chunks_created: 0,
-                    summary: format!("Failed to scan {}: {err}", req.source_uri),
-                    error: Some(err.to_string()),
-                    items: Vec::new(),
+        let entries = if !req.selected_paths.is_empty() && connector.scheme() == "file" {
+            let base_dir = crate::storage::uri_to_local_path(&req.source_uri).ok();
+            let mut selected_entries = Vec::new();
+            for raw_p in &req.selected_paths {
+                let candidate = PathBuf::from(raw_p);
+                let abs = if candidate.is_absolute() {
+                    candidate
+                } else if let Some(ref base) = base_dir {
+                    base.join(&candidate)
+                } else {
+                    candidate
                 };
-                let _ = self.catalog.save_job(&job);
-                return Ok(job);
+                if !abs.is_file() {
+                    continue;
+                }
+                let byte_len = fs::metadata(&abs).map(|m| m.len()).unwrap_or(0);
+                let rel_key = base_dir
+                    .as_ref()
+                    .and_then(|base| abs.strip_prefix(base).ok())
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|| {
+                        abs.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| raw_p.clone())
+                    });
+                let file_uri = crate::storage::local_path_to_uri(&abs);
+                selected_entries.push(crate::storage::SourceEntry {
+                    key: rel_key,
+                    source_uri: file_uri,
+                    byte_len,
+                });
+            }
+            selected_entries
+        } else {
+            match connector.list(&req.source_uri, &req.include_globs, &req.exclude_globs) {
+                Ok(list) => list,
+                Err(err) => {
+                    let job = JobRecord {
+                        job_id,
+                        kind: JobKind::Ingest,
+                        status: JobStatus::Failed,
+                        bucket: req.bucket.clone(),
+                        source_uri: Some(req.source_uri.clone()),
+                        source_id: req.source_id.clone(),
+                        storage_mode: Some(storage_mode),
+                        started_at_ms,
+                        finished_at_ms: Some(Utc::now().timestamp_millis()),
+                        duration_ms: timer.elapsed().as_secs_f64() * 1000.0,
+                        total_items: 0,
+                        succeeded_count: 0,
+                        unchanged_count: 0,
+                        deleted_count: 0,
+                        failed_count: 1,
+                        chunks_created: 0,
+                        summary: format!("Failed to scan {}: {err}", req.source_uri),
+                        error: Some(err.to_string()),
+                        items: Vec::new(),
+                    };
+                    let _ = self.catalog.save_job(&job);
+                    return Ok(job);
+                }
             }
         };
 
         let mut items = Vec::with_capacity(entries.len());
+        let mut seen_keys: HashSet<String> = HashSet::with_capacity(entries.len());
         let mut succeeded_count = 0usize;
         let mut unchanged_count = 0usize;
+        let mut deleted_count = 0usize;
         let mut failed_count = 0usize;
         let mut chunks_created = 0usize;
 
         for entry in entries {
+            seen_keys.insert(entry.key.clone());
             if entry.byte_len > max_bytes {
                 failed_count += 1;
                 items.push(JobItemOutcome {
@@ -545,7 +616,8 @@ impl MemoryStore {
 
             let content_hash = blake3::hash(&data).to_hex().to_string();
             if let Ok(Some(prev)) = self.catalog.get_latest_version_record_opt(&req.bucket, &entry.key) {
-                if prev.content_hash == content_hash && prev.deleted_epoch.is_none() {
+                let source_matches = req.source_id.is_none() || prev.source_id == req.source_id;
+                if prev.content_hash == content_hash && prev.deleted_epoch.is_none() && source_matches {
                     unchanged_count += 1;
                     items.push(JobItemOutcome {
                         key: entry.key,
@@ -576,8 +648,11 @@ impl MemoryStore {
             let mut meta = req.metadata.clone();
             meta.entry("source_connector".to_string())
                 .or_insert_with(|| connector.scheme().to_string());
+            if let Some(ref sid) = req.source_id {
+                meta.entry("_source_id".to_string()).or_insert_with(|| sid.clone());
+            }
 
-            match self.put_object_with_source(
+            match self.put_object_with_source_id(
                 &req.bucket,
                 &entry.key,
                 &data,
@@ -585,6 +660,7 @@ impl MemoryStore {
                 req.index_now,
                 Some(entry.source_uri.clone()),
                 storage_mode,
+                req.source_id.clone(),
             ) {
                 Ok(ver) => {
                     if ver.index_status == IndexStatus::Unsupported || ver.index_status == IndexStatus::Failed {
@@ -624,26 +700,75 @@ impl MemoryStore {
             }
         }
 
+        // Delete Reconciliation (Policy #1):
+        // Any previously active object owned by this registered source_id that is no longer
+        // present in the source listing gets soft-deleted (Core chunks hidden from recall,
+        // dependent Derived memories marked stale/fading; locked memories are preserved).
+        if let Some(ref sid) = req.source_id {
+            if let Ok(prev_objs) = self.catalog.list_active_objects_for_source(&req.bucket, sid) {
+                for (old_key, old_uri, _) in prev_objs {
+                    if !seen_keys.contains(&old_key) {
+                        match self.delete_object(&req.bucket, &old_key) {
+                            Ok((_, stale_marked)) => {
+                                deleted_count += 1;
+                                items.push(JobItemOutcome {
+                                    key: old_key,
+                                    source_uri: old_uri,
+                                    status: JobItemStatus::Deleted,
+                                    chunks_created: 0,
+                                    byte_len: 0,
+                                    error: if stale_marked > 0 {
+                                        Some(format!("removed on source · {stale_marked} derived marked stale"))
+                                    } else {
+                                        Some("removed on source".to_string())
+                                    },
+                                });
+                            }
+                            Err(e) => {
+                                failed_count += 1;
+                                items.push(JobItemOutcome {
+                                    key: old_key,
+                                    source_uri: old_uri,
+                                    status: JobItemStatus::Failed,
+                                    chunks_created: 0,
+                                    byte_len: 0,
+                                    error: Some(format!("delete reconciliation failed: {e}")),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         let total_items = items.len();
         let status = if failed_count == 0 {
             JobStatus::Succeeded
-        } else if succeeded_count > 0 || unchanged_count > 0 {
+        } else if succeeded_count > 0 || unchanged_count > 0 || deleted_count > 0 {
             JobStatus::Partial
         } else {
             JobStatus::Failed
         };
         let duration_ms = timer.elapsed().as_secs_f64() * 1000.0;
-        let summary = format!(
-            "{} ok · {} unchanged · {} failed ({} chunks)",
-            succeeded_count, unchanged_count, failed_count, chunks_created
-        );
+        let summary = if deleted_count > 0 {
+            format!(
+                "{} ok · {} unchanged · {} deleted · {} failed ({} chunks)",
+                succeeded_count, unchanged_count, deleted_count, failed_count, chunks_created
+            )
+        } else {
+            format!(
+                "{} ok · {} unchanged · {} failed ({} chunks)",
+                succeeded_count, unchanged_count, failed_count, chunks_created
+            )
+        };
 
         let job = JobRecord {
-            job_id,
+            job_id: job_id.clone(),
             kind: JobKind::Ingest,
             status,
-            bucket: req.bucket,
-            source_uri: Some(req.source_uri),
+            bucket: req.bucket.clone(),
+            source_uri: Some(req.source_uri.clone()),
+            source_id: req.source_id.clone(),
             storage_mode: Some(storage_mode),
             started_at_ms,
             finished_at_ms: Some(Utc::now().timestamp_millis()),
@@ -651,14 +776,190 @@ impl MemoryStore {
             total_items,
             succeeded_count,
             unchanged_count,
+            deleted_count,
             failed_count,
             chunks_created,
-            summary,
+            summary: summary.clone(),
             error: None,
             items,
         };
         self.catalog.save_job(&job)?;
+
+        if let Some(ref sid) = req.source_id {
+            if let Ok(mut ds) = self.catalog.get_data_source(sid) {
+                let active = self
+                    .catalog
+                    .list_active_objects_for_source(&ds.bucket, sid)
+                    .unwrap_or_default();
+                ds.doc_count = active.len();
+                ds.chunk_count = active.iter().map(|(_, _, sc)| *sc).sum();
+                ds.last_sync_at_ms = job.finished_at_ms;
+                ds.last_job_id = Some(job.job_id.clone());
+                ds.last_status = Some(job.status);
+                ds.last_summary = Some(summary);
+                let _ = self.catalog.save_data_source(&ds);
+            }
+        }
         Ok(job)
+    }
+
+    // -----------------------------------------------------------------------
+    // Registered Data Sources & Sync
+    // -----------------------------------------------------------------------
+
+    pub fn create_data_source(
+        &self,
+        req: CreateDataSourceRequest,
+    ) -> Result<(DataSourceRecord, Option<JobRecord>)> {
+        validate_bucket(&req.bucket)?;
+        if req.source_uri.trim().is_empty() {
+            return Err(RuminexError::InvalidInput(
+                "source_uri must not be empty".to_string(),
+            ));
+        }
+        let connector_scheme = crate::storage::uri_scheme(&req.source_uri).to_string();
+        // Validate connector is supported right away
+        let _ = crate::storage::connector_for_uri(&req.source_uri)?;
+
+        let source_id = format!("src_{}", &Uuid::now_v7().simple().to_string()[..12]);
+        let name = req
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| {
+                let trimmed = req.source_uri.trim_end_matches('/');
+                trimmed
+                    .rsplit('/')
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(trimmed)
+                    .to_string()
+            });
+
+        let rec = DataSourceRecord {
+            source_id: source_id.clone(),
+            name,
+            bucket: req.bucket,
+            source_uri: req.source_uri,
+            connector: connector_scheme.to_string(),
+            selected_paths: req.selected_paths,
+            keep_in_place: req.keep_in_place,
+            watch_enabled: req.watch_enabled,
+            include_globs: req.include_globs,
+            exclude_globs: req.exclude_globs,
+            metadata: req.metadata,
+            created_at_ms: Utc::now().timestamp_millis(),
+            last_sync_at_ms: None,
+            last_job_id: None,
+            last_status: None,
+            last_summary: None,
+            doc_count: 0,
+            chunk_count: 0,
+        };
+        {
+            let _guard = self.write_lock.lock();
+            self.catalog.save_data_source(&rec)?;
+        }
+
+        if req.sync_now {
+            let job = self.sync_data_source(&source_id)?;
+            let updated = self.catalog.get_data_source(&source_id).unwrap_or(rec);
+            Ok((updated, Some(job)))
+        } else {
+            Ok((rec, None))
+        }
+    }
+
+    pub fn list_data_sources(&self, bucket: Option<&str>) -> Result<Vec<DataSourceRecord>> {
+        if let Some(b) = bucket {
+            validate_bucket(b)?;
+        }
+        self.catalog.list_data_sources(bucket)
+    }
+
+    pub fn get_data_source(&self, source_id: &str) -> Result<DataSourceRecord> {
+        self.catalog.get_data_source(source_id)
+    }
+
+    pub fn update_data_source(
+        &self,
+        source_id: &str,
+        req: UpdateDataSourceRequest,
+    ) -> Result<DataSourceRecord> {
+        let _guard = self.write_lock.lock();
+        let mut ds = self.catalog.get_data_source(source_id)?;
+        if let Some(name) = req.name {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                ds.name = trimmed.to_string();
+            }
+        }
+        if let Some(watch) = req.watch_enabled {
+            ds.watch_enabled = watch;
+        }
+        if let Some(keep) = req.keep_in_place {
+            ds.keep_in_place = keep;
+        }
+        if let Some(inc) = req.include_globs {
+            ds.include_globs = inc;
+        }
+        if let Some(exc) = req.exclude_globs {
+            ds.exclude_globs = exc;
+        }
+        if let Some(sel) = req.selected_paths {
+            ds.selected_paths = sel;
+        }
+        self.catalog.save_data_source(&ds)?;
+        Ok(ds)
+    }
+
+    pub fn delete_data_source(&self, source_id: &str) -> Result<bool> {
+        let _guard = self.write_lock.lock();
+        self.catalog.delete_data_source(source_id)
+    }
+
+    pub fn sync_data_source(&self, source_id: &str) -> Result<JobRecord> {
+        let ds = self.catalog.get_data_source(source_id)?;
+        self.ingest_source(IngestSourceRequest {
+            source_uri: ds.source_uri,
+            bucket: ds.bucket,
+            source_id: Some(ds.source_id),
+            selected_paths: ds.selected_paths,
+            keep_in_place: ds.keep_in_place,
+            include_globs: ds.include_globs,
+            exclude_globs: ds.exclude_globs,
+            metadata: ds.metadata,
+            index_now: true,
+            max_file_bytes: None,
+        })
+    }
+
+    /// Retires all active stale (non-locked) Derived memories in `bucket`.
+    pub fn shed_stale_memories(&self, bucket: &str) -> Result<ShedStaleReport> {
+        validate_bucket(bucket)?;
+        let _guard = self.write_lock.lock();
+        let epoch = self.catalog.meta()?.current_epoch;
+        let mems = self.catalog.list_tier1_memories(bucket)?;
+        let mut shed_memory_ids = Vec::new();
+        let mut skipped_locked = 0usize;
+        for m in mems {
+            if !m.retired && m.stale {
+                if m.pinned {
+                    skipped_locked += 1;
+                    continue;
+                }
+                let _ = self.catalog.retire_tier1_memory(bucket, &m.memory_id, epoch)?;
+                shed_memory_ids.push(m.memory_id);
+            }
+        }
+        Ok(ShedStaleReport {
+            bucket: bucket.to_string(),
+            shed_count: shed_memory_ids.len(),
+            skipped_locked,
+            shed_memory_ids,
+        })
     }
 
     pub fn list_jobs(&self, kind: Option<JobKind>, limit: usize) -> Result<Vec<JobRecord>> {
@@ -1209,6 +1510,135 @@ impl MemoryStore {
         Ok(rec)
     }
 
+    /// Executes any scheduled job (`Distill`, `Ingest` / Source Sync, `Verify`, `Compact`)
+    /// and updates the schedule's `last_run_ms` and `next_run_ms`.
+    pub fn run_schedule(&self, schedule_id: &str, trigger: &str) -> Result<JobRecord> {
+        let mut sched = self.catalog.get_distill_schedule_by_id(schedule_id)?;
+        let job = match sched.job_kind {
+            JobKind::Distill => {
+                let rec = self.distill(
+                    &sched.bucket,
+                    trigger,
+                    Some(sched.min_core_hits),
+                    Some(sched.shed_after_misses),
+                    Some(sched.max_candidates),
+                    true,
+                )?;
+                self.catalog.get_job(&rec.run_id).unwrap_or_else(|_| JobRecord {
+                    job_id: rec.run_id.clone(),
+                    kind: JobKind::Distill,
+                    status: JobStatus::Succeeded,
+                    bucket: rec.bucket.clone(),
+                    source_uri: Some(rec.extractor.clone()),
+                    source_id: None,
+                    storage_mode: None,
+                    started_at_ms: rec.started_at_ms,
+                    finished_at_ms: Some(Utc::now().timestamp_millis()),
+                    duration_ms: rec.duration_ms as f64,
+                    total_items: rec.core_evaluated,
+                    succeeded_count: rec.promoted_count,
+                    unchanged_count: rec.shed_count,
+                    deleted_count: 0,
+                    failed_count: 0,
+                    chunks_created: rec.edges_linked,
+                    summary: format!(
+                        "+{} promoted · -{} shed · {} links ({})",
+                        rec.promoted_count, rec.shed_count, rec.edges_linked, rec.extractor
+                    ),
+                    error: None,
+                    items: Vec::new(),
+                })
+            }
+            JobKind::Ingest => {
+                if let Some(ref sid) = sched.source_id {
+                    self.sync_data_source(sid)?
+                } else {
+                    let sources = self.list_data_sources(Some(&sched.bucket))?;
+                    let started_at_ms = Utc::now().timestamp_millis();
+                    let timer = Instant::now();
+                    let mut last_job: Option<JobRecord> = None;
+                    let mut total_ok = 0usize;
+                    let mut total_unch = 0usize;
+                    let mut total_del = 0usize;
+                    let mut total_fail = 0usize;
+                    let mut total_chunks = 0usize;
+                    let mut all_items = Vec::new();
+                    for ds in &sources {
+                        let j = self.sync_data_source(&ds.source_id)?;
+                        total_ok += j.succeeded_count;
+                        total_unch += j.unchanged_count;
+                        total_del += j.deleted_count;
+                        total_fail += j.failed_count;
+                        total_chunks += j.chunks_created;
+                        all_items.extend(j.items.clone());
+                        last_job = Some(j);
+                    }
+                    if sources.len() == 1 {
+                        last_job.unwrap()
+                    } else {
+                        let summary = format!(
+                            "{} source(s) · {} ok · {} unchanged · {} deleted · {} failed ({} chunks)",
+                            sources.len(),
+                            total_ok,
+                            total_unch,
+                            total_del,
+                            total_fail,
+                            total_chunks
+                        );
+                        let job = JobRecord {
+                            job_id: format!("job_{}", &Uuid::now_v7().simple().to_string()[..16]),
+                            kind: JobKind::Ingest,
+                            status: if total_fail == 0 {
+                                JobStatus::Succeeded
+                            } else if total_ok > 0 || total_unch > 0 || total_del > 0 {
+                                JobStatus::Partial
+                            } else {
+                                JobStatus::Failed
+                            },
+                            bucket: sched.bucket.clone(),
+                            source_uri: Some(format!("{} sources in {}", sources.len(), sched.bucket)),
+                            source_id: None,
+                            storage_mode: None,
+                            started_at_ms,
+                            finished_at_ms: Some(Utc::now().timestamp_millis()),
+                            duration_ms: timer.elapsed().as_secs_f64() * 1000.0,
+                            total_items: all_items.len(),
+                            succeeded_count: total_ok,
+                            unchanged_count: total_unch,
+                            deleted_count: total_del,
+                            failed_count: total_fail,
+                            chunks_created: total_chunks,
+                            summary,
+                            error: None,
+                            items: all_items,
+                        };
+                        let _ = self.catalog.save_job(&job);
+                        job
+                    }
+                }
+            }
+            JobKind::Verify => {
+                let _rep = self.verify()?;
+                self.list_jobs(Some(JobKind::Verify), 1)?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| RuminexError::Internal("verify job missing".to_string()))?
+            }
+            JobKind::Compact | JobKind::Reembed => {
+                let _rep = self.compact()?;
+                self.list_jobs(Some(JobKind::Compact), 1)?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| RuminexError::Internal("compact job missing".to_string()))?
+            }
+        };
+        let now_ms = Utc::now().timestamp_millis();
+        sched.last_run_ms = Some(now_ms);
+        sched.next_run_ms = sched.compute_next_run_ms(now_ms);
+        let _ = self.catalog.upsert_distill_schedule(sched);
+        Ok(job)
+    }
+
     pub fn list_distill_runs(&self, limit: usize) -> Result<Vec<DistillRunRecord>> {
         self.catalog.list_distill_runs(limit)
     }
@@ -1312,6 +1742,7 @@ impl MemoryStore {
             status: JobStatus::Succeeded,
             bucket: record.bucket.clone(),
             source_uri: Some(record.extractor.clone()),
+            source_id: None,
             storage_mode: None,
             started_at_ms: record.started_at_ms,
             finished_at_ms: Some(Utc::now().timestamp_millis()),
@@ -1319,6 +1750,7 @@ impl MemoryStore {
             total_items: record.core_evaluated,
             succeeded_count: record.promoted_count,
             unchanged_count: record.shed_count,
+            deleted_count: 0,
             failed_count: 0,
             chunks_created: record.edges_linked,
             summary: format!(
@@ -3911,6 +4343,7 @@ impl MemoryStore {
             status: if report.ok { JobStatus::Succeeded } else { JobStatus::Failed },
             bucket: "*".to_string(),
             source_uri: None,
+            source_id: None,
             storage_mode: None,
             started_at_ms,
             finished_at_ms: Some(Utc::now().timestamp_millis()),
@@ -3918,6 +4351,7 @@ impl MemoryStore {
             total_items: report.chunks_verified + report.manifests_verified,
             succeeded_count: report.chunks_verified,
             unchanged_count: report.manifests_verified,
+            deleted_count: 0,
             failed_count: report.errors.len(),
             chunks_created: 0,
             summary: if report.ok {
@@ -3944,22 +4378,48 @@ impl MemoryStore {
 
     /// Analyzes live CAS pack utilization vs total on-disk bytes for compaction/GC telemetry.
     pub fn compact(&self) -> Result<CompactReport> {
+        let timer = Instant::now();
+        let started_at_ms = Utc::now().timestamp_millis();
         let verify = self.verify()?;
         let (pack_segments, total_pack_bytes) = self.cas.read().segment_stats()?;
         let live_bytes = verify.bytes_verified;
         let reclaimable_bytes = total_pack_bytes.saturating_sub(live_bytes);
-        Ok(CompactReport {
+        let report = CompactReport {
             pack_segments,
             live_chunks: verify.chunks_verified,
             live_bytes,
             total_pack_bytes,
             reclaimable_bytes,
-        })
+        };
+        let _ = self.catalog.save_job(&JobRecord {
+            job_id: format!("job_{}", &Uuid::now_v7().simple().to_string()[..16]),
+            kind: JobKind::Compact,
+            status: if verify.ok { JobStatus::Succeeded } else { JobStatus::Partial },
+            bucket: "*".to_string(),
+            source_uri: None,
+            source_id: None,
+            storage_mode: None,
+            started_at_ms,
+            finished_at_ms: Some(Utc::now().timestamp_millis()),
+            duration_ms: timer.elapsed().as_secs_f64() * 1000.0,
+            total_items: report.live_chunks,
+            succeeded_count: report.live_chunks,
+            unchanged_count: report.pack_segments,
+            deleted_count: 0,
+            failed_count: verify.errors.len(),
+            chunks_created: 0,
+            summary: format!(
+                "{} segments · {} live chunks · {} B reclaimable",
+                report.pack_segments, report.live_chunks, report.reclaimable_bytes
+            ),
+            error: verify.errors.first().cloned(),
+            items: Vec::new(),
+        });
+        Ok(report)
     }
 
-    /// Exports a portable single-file `.rmx` archive containing all buckets, latest Core objects,
-    /// Derived Atomic Statements, graph edges, and Distill schedules with BLAKE3 integrity hash.
-    pub fn export_snapshot(&self, output_path: impl AsRef<Path>) -> Result<SnapshotSummary> {
+    /// Exports a portable `.rmx` archive to bytes along with its `SnapshotSummary`.
+    pub fn export_snapshot_bytes(&self) -> Result<(Vec<u8>, SnapshotSummary)> {
         use base64::Engine;
         let buckets = self.list_buckets()?;
         let mut objects_arr = Vec::new();
@@ -3986,6 +4446,7 @@ impl MemoryStore {
             }
         }
         let schedules = self.list_distill_schedules()?;
+        let sources = self.list_data_sources(None)?;
 
         let payload = serde_json::json!({
             "format_version": 1,
@@ -3995,6 +4456,7 @@ impl MemoryStore {
             "memories": memories_arr,
             "edges": edges_arr,
             "schedules": schedules,
+            "sources": sources,
         });
         let payload_json = serde_json::to_string(&payload)?;
         let blake3_hex = blake3::hash(payload_json.as_bytes()).to_hex().to_string();
@@ -4004,9 +4466,7 @@ impl MemoryStore {
             "payload_json": payload_json,
         });
         let encoded = serde_json::to_vec_pretty(&envelope)?;
-        fs::write(output_path.as_ref(), &encoded)?;
-
-        Ok(SnapshotSummary {
+        let summary = SnapshotSummary {
             format_version: 1,
             buckets: buckets.len(),
             objects: objects_arr.len(),
@@ -4014,14 +4474,22 @@ impl MemoryStore {
             edges: edges_arr.len(),
             schedules: schedules.len(),
             bytes: encoded.len(),
-        })
+        };
+        Ok((encoded, summary))
     }
 
-    /// Restores a portable `.rmx` archive into this store, verifying its BLAKE3 checksum first.
-    pub fn import_snapshot(&self, input_path: impl AsRef<Path>) -> Result<SnapshotSummary> {
+    /// Exports a portable single-file `.rmx` archive containing all buckets, latest Core objects,
+    /// Derived Atomic Statements, graph edges, and Distill schedules with BLAKE3 integrity hash.
+    pub fn export_snapshot(&self, output_path: impl AsRef<Path>) -> Result<SnapshotSummary> {
+        let (encoded, summary) = self.export_snapshot_bytes()?;
+        fs::write(output_path.as_ref(), &encoded)?;
+        Ok(summary)
+    }
+
+    /// Restores a portable `.rmx` archive from raw bytes, verifying its BLAKE3 checksum first.
+    pub fn import_snapshot_bytes(&self, raw: &[u8]) -> Result<SnapshotSummary> {
         use base64::Engine;
-        let raw = fs::read(input_path.as_ref())?;
-        let env: serde_json::Value = serde_json::from_slice(&raw)?;
+        let env: serde_json::Value = serde_json::from_slice(raw)?;
         if env.get("magic").and_then(|v| v.as_str()) != Some("RUMINEX_RMX_V1") {
             return Err(RuminexError::InvalidInput(
                 "invalid .rmx snapshot magic header".to_string(),
@@ -4091,6 +4559,13 @@ impl MemoryStore {
                 }
             }
         }
+        if let Some(sources) = payload.get("sources").and_then(|v| v.as_array()) {
+            for sv in sources {
+                if let Ok(src) = serde_json::from_value::<DataSourceRecord>(sv.clone()) {
+                    let _ = self.catalog.save_data_source(&src);
+                }
+            }
+        }
 
         let buckets = payload
             .get("buckets")
@@ -4106,6 +4581,12 @@ impl MemoryStore {
             schedules: sch_count,
             bytes: raw.len(),
         })
+    }
+
+    /// Restores a portable `.rmx` archive into this store, verifying its BLAKE3 checksum first.
+    pub fn import_snapshot(&self, input_path: impl AsRef<Path>) -> Result<SnapshotSummary> {
+        let raw = fs::read(input_path.as_ref())?;
+        self.import_snapshot_bytes(&raw)
     }
 
     // -----------------------------------------------------------------------

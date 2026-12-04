@@ -818,6 +818,181 @@
       align-items: center;
       gap: 6px;
     }
+
+    /* Live running job pill in topbar */
+    .live-job-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--derived);
+      background: var(--derived-soft);
+      color: var(--derived);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .live-job-pill.active { display: inline-flex; }
+    .live-job-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--derived);
+      animation: livePulseDot 1.2s ease-in-out infinite;
+    }
+    @keyframes livePulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.75); }
+    }
+
+    /* Toggle switch (Watch enabled) */
+    .switch-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 36px;
+      height: 20px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      cursor: pointer;
+      padding: 2px;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .switch-btn.on {
+      background: var(--derived);
+      border-color: var(--derived);
+    }
+    .switch-knob {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+      transform: translateX(0);
+      transition: transform 0.16s ease;
+    }
+    .switch-btn.on .switch-knob { transform: translateX(16px); }
+    .switch-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Local Folder & Multi-File Browser */
+    .fs-browser {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--canvas);
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .fs-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 10px;
+      background: var(--surface-soft);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .fs-list {
+      max-height: 210px;
+      overflow-y: auto;
+      background: var(--surface);
+    }
+    .fs-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: background 0.1s ease;
+    }
+    .fs-row:last-child { border-bottom: none; }
+    .fs-row:hover { background: var(--surface-soft); }
+    .fs-row.selected { background: var(--core-soft); }
+    .fs-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      background: var(--surface-soft);
+      border-top: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
+    /* Hash-drift banner inside Chunk/Document modal */
+    .drift-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--fading);
+      background: var(--fading-soft);
+      color: var(--fading);
+      margin-bottom: 12px;
+      font-size: 12.5px;
+      flex-wrap: wrap;
+    }
+
+    /* Dedicated Settings view */
+    .settings-layout {
+      display: grid;
+      grid-template-columns: 210px minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    .settings-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 8px;
+      position: sticky;
+      top: 72px;
+    }
+    .settings-nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 9px 11px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .settings-nav-btn:hover { background: var(--surface-soft); color: var(--ink); }
+    .settings-nav-btn.active { background: var(--derived-soft); color: var(--derived); font-weight: 600; }
+    .settings-pane { display: none; }
+    .settings-pane.active { display: block; }
+    .settings-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .tier-tag.clickable { cursor: pointer; transition: transform 0.1s ease; }
+    .tier-tag.clickable:hover { transform: scale(1.08); }
+    @media (max-width: 820px) {
+      .settings-layout { grid-template-columns: 1fr; }
+      .settings-nav { position: static; flex-direction: row; overflow-x: auto; }
+      .settings-grid-2 { grid-template-columns: 1fr; }
+    }
     .dt-pager select {
       height: 28px;
       padding: 0 8px;
@@ -1219,6 +1394,10 @@
     </nav>
 
     <div class="top-tools">
+      <button class="live-job-pill" id="live-job-pill" title="View running job in Jobs">
+        <span class="live-job-dot"></span>
+        <span id="live-job-label">Working…</span>
+      </button>
       <select id="bucket-select" class="bucket-select" aria-label="Bucket"></select>
       <button class="pill" id="open-cmdk-btn" title="Command Palette (⌘K)">
         <span class="mono">⌘K</span>
@@ -1226,20 +1405,10 @@
       <button class="pill icon-only" id="theme-toggle-btn" title="Toggle Dark Mode">
         <svg class="icon icon-sm" id="theme-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
       </button>
-      <div class="menu-wrap">
-        <button class="pill icon-only" id="more-menu-btn" title="Settings &amp; Tools" aria-label="Settings">
-          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
-        </button>
-        <div class="menu-pop" id="more-menu-pop">
-          <button class="menu-item" id="open-schedules-btn"><span>Schedules</span><span class="mono" id="tab-sched-count">0</span></button>
-          <button class="menu-item" id="open-embedder-btn"><span>Embedder</span><span class="mono" id="embedder-pill">local</span></button>
-          <button class="menu-item" id="open-code-btn"><span>Use in Code</span><span class="mono">MCP / SDK</span></button>
-          <button class="menu-item" id="open-verify-btn"><span>Verify Integrity</span><span class="mono">blake3</span></button>
-          <button class="menu-item" id="open-token-btn"><span>Auth Token</span><span class="mono">key</span></button>
-          <div class="menu-sep"></div>
-          <button class="menu-item" id="refresh-btn"><span>Refresh Store</span><span class="mono">↻</span></button>
-        </div>
-      </div>
+      <button class="pill" id="open-settings-btn" title="Settings: Schedules, AI &amp; API Keys, Access, Maintenance">
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        Settings
+      </button>
     </div>
   </header>
 
@@ -1438,7 +1607,11 @@
             </div>
           </div>
         </div>
-        <button class="pill primary" id="derived-distill-btn">Distill</button>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button class="pill danger" id="derived-shed-stale-btn" style="display:none;" title="Retire all stale Derived statements (locked statements are kept)">Shed Stale</button>
+          <button class="pill" id="derived-preview-btn" title="Dry-run Distill preview (0 LLM calls)">Preview</button>
+          <button class="pill primary" id="derived-distill-btn">Distill Now</button>
+        </div>
       </div>
 
       <div id="derived-graph-pane">
@@ -1464,13 +1637,14 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: CORE (SCROLLABLE PAGINATED TABLE, NO CARDS) ==================== -->
+    <!-- ==================== TAB 4: CORE (SOURCES | DOCUMENTS | CHUNKS) ==================== -->
     <section id="tab-core" class="view">
       <div class="core-bar">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <div class="seg" id="core-view-mode">
-            <button class="active" data-v="chunks">Chunks</button>
+            <button data-v="sources">Sources <span class="nav-count" id="core-sources-count">0</span></button>
             <button data-v="docs">Documents</button>
+            <button class="active" data-v="chunks">Chunks</button>
           </div>
           <div class="seg" id="core-filter-group">
             <button class="active" data-f="all">All</button>
@@ -1480,8 +1654,8 @@
           <span class="mono muted" id="cas-pack-meta" style="font-size:11px;"></span>
         </div>
         <div style="display:flex; align-items:center; gap:8px;">
-          <input id="core-search-input" type="text" placeholder="Filter chunks or documents…" style="width:230px;" />
-          <button class="pill primary" id="open-ingest-btn">+ Ingest Folder</button>
+          <input id="core-search-input" type="text" placeholder="Filter sources, docs, or chunks…" style="width:230px;" />
+          <button class="pill primary" id="open-ingest-btn">+ Add Source</button>
         </div>
       </div>
 
@@ -1502,7 +1676,7 @@
         </div>
 
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button class="pill" id="jobs-ingest-btn">+ Ingest Folder</button>
+          <button class="pill" id="jobs-ingest-btn">+ Add Source</button>
           <button class="pill" id="ds-preview-btn" title="Dry-run Distill preview (0 LLM calls)">Preview Distill</button>
           <button class="pill primary" id="ds-run-btn">Distill Now</button>
         </div>
@@ -1510,13 +1684,195 @@
 
       <div id="distill-live-console" class="distill-console">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <span style="color:var(--derived); font-weight:600;">● Live Distill Stream</span>
+          <span style="color:var(--derived); font-weight:600;">● Live Job Stream</span>
           <button class="pill" id="distill-console-clear" style="padding:2px 8px; font-size:11px;">Hide</button>
         </div>
         <div id="distill-console-lines"></div>
       </div>
 
       <div id="jobs-table-host"></div>
+    </section>
+
+    <!-- ==================== TAB 6: SETTINGS (SCHEDULES · AI & KEYS · ACCESS & SDKs · MAINTENANCE) ==================== -->
+    <section id="tab-settings" class="view">
+      <div class="settings-layout">
+        <aside class="settings-nav" id="settings-nav">
+          <button class="settings-nav-btn active" data-sec="schedules">
+            <span>Schedules</span>
+            <span class="nav-count" id="tab-sched-count">0</span>
+          </button>
+          <button class="settings-nav-btn" data-sec="ai">
+            <span>AI &amp; API Keys</span>
+          </button>
+          <button class="settings-nav-btn" data-sec="access">
+            <span>Access &amp; SDKs</span>
+          </button>
+          <button class="settings-nav-btn" data-sec="maintenance">
+            <span>Maintenance &amp; Backup</span>
+          </button>
+        </aside>
+
+        <div>
+          <!-- Settings Section 1: Unified Job Schedules -->
+          <div class="settings-pane active" id="settings-sec-schedules">
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:15px; font-weight:600;">Scheduled Jobs</div>
+                  <div class="muted-2" style="font-size:12.5px;">Automate Distill, Source Syncs, Integrity Verification, or Store Compaction.</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                  <span class="mono muted" id="ds-status"></span>
+                  <button class="pill primary" id="open-schedule-modal-btn">+ New Schedule</button>
+                </div>
+              </div>
+              <div class="table-wrap" id="schedules-table"></div>
+            </div>
+          </div>
+
+          <!-- Settings Section 2: AI & API Keys (Extractor + Embedder) -->
+          <div class="settings-pane" id="settings-sec-ai">
+            <div class="settings-grid-2">
+              <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                  <div>
+                    <div style="font-size:14.5px; font-weight:600;">Distill Extractor</div>
+                    <div class="mono muted" id="ext-current-pill" style="font-size:11px;">local</div>
+                  </div>
+                </div>
+                <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:12px;">
+                  <button class="pill" type="button" data-ext-preset="local">Local</button>
+                  <button class="pill" type="button" data-ext-preset="ollama">Ollama</button>
+                  <button class="pill" type="button" data-ext-preset="openai">OpenAI</button>
+                  <button class="pill" type="button" data-ext-preset="anthropic">Anthropic</button>
+                  <button class="pill" type="button" data-ext-preset="gemini">Gemini</button>
+                </div>
+                <div class="field" style="margin-bottom:8px;">
+                  <label>Kind</label>
+                  <select id="ext-kind">
+                    <option value="local">local (offline deterministic)</option>
+                    <option value="openai_compatible">openai_compatible (Ollama / OpenAI / Anthropic / Gemini)</option>
+                  </select>
+                </div>
+                <div id="ext-http-fields">
+                  <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="ext-url" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
+                  <div class="form-row">
+                    <div class="field"><label>Model</label><input id="ext-model" type="text" placeholder="llama3.2:latest" /></div>
+                    <div class="field"><label>API Key</label><input id="ext-key" type="password" placeholder="Optional for Ollama" /></div>
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+                  <span class="mono muted" id="ext-status" style="font-size:11.5px;"></span>
+                  <button class="pill primary" id="ext-apply-btn">Save Extractor</button>
+                </div>
+              </div>
+
+              <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                  <div>
+                    <div style="font-size:14.5px; font-weight:600;">Vector Embedder</div>
+                    <div class="mono muted" id="embedder-pill" style="font-size:11px;">local</div>
+                  </div>
+                </div>
+                <div class="seg" style="margin-bottom:12px;">
+                  <button id="emb-tab-local" class="active">Local</button>
+                  <button id="emb-tab-http">OpenAI / Ollama</button>
+                </div>
+                <div id="emb-local-fields">
+                  <div class="field" style="margin-bottom:12px;"><label>Dimensions</label><input id="emb-dim" type="number" min="32" max="4096" step="32" value="256" /></div>
+                </div>
+                <div id="emb-http-fields" style="display:none;">
+                  <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
+                    <button class="pill" id="emb-preset-ollama" type="button">Ollama nomic-embed-text</button>
+                    <button class="pill" id="emb-preset-openai" type="button">OpenAI 3-small</button>
+                  </div>
+                  <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="emb-url" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
+                  <div class="form-row">
+                    <div class="field"><label>Model</label><input id="emb-model" type="text" placeholder="nomic-embed-text" /></div>
+                    <div class="field"><label>API Key</label><input id="emb-key" type="password" placeholder="Optional" /></div>
+                  </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+                  <label class="mono muted-2"><input type="checkbox" id="emb-reembed" checked /> re-embed existing</label>
+                  <button class="pill primary" id="emb-apply-btn">Apply Embedder</button>
+                </div>
+                <div class="mono muted" id="emb-status" style="margin-top:8px; font-size:11.5px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Settings Section 3: Access & SDKs -->
+          <div class="settings-pane" id="settings-sec-access">
+            <div class="card" style="margin-bottom:14px;">
+              <div style="font-size:14.5px; font-weight:600; margin-bottom:4px;">Auth Bearer Token</div>
+              <div class="muted-2" style="font-size:12.5px; margin-bottom:12px;">Used for authenticated HTTP &amp; SSE requests from this browser session.</div>
+              <div style="display:flex; gap:8px; align-items:center; max-width:480px;">
+                <input id="token-input" type="password" placeholder="Leave blank if server is open" style="flex:1;" />
+                <button class="pill primary" id="token-save-btn">Save Token</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:14.5px; font-weight:600;">Connect via MCP or SDK</div>
+                  <div class="muted-2" style="font-size:12px;">Ready-to-paste snippets targeting your active bucket and server URL.</div>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <div class="seg" id="code-lang-tabs">
+                    <button class="active" data-lang="mcp">MCP</button>
+                    <button data-lang="python">Python</button>
+                    <button data-lang="ts">TypeScript</button>
+                    <button data-lang="curl">curl</button>
+                  </div>
+                  <button class="pill primary" id="code-copy-btn">Copy</button>
+                </div>
+              </div>
+              <pre class="code-pre" id="code-snippet-box"></pre>
+            </div>
+          </div>
+
+          <!-- Settings Section 4: Maintenance & Backup -->
+          <div class="settings-pane" id="settings-sec-maintenance">
+            <div class="settings-grid-2" style="margin-bottom:14px;">
+              <div class="card">
+                <div style="font-size:14.5px; font-weight:600; margin-bottom:4px;">Integrity &amp; Compaction</div>
+                <div class="muted-2" style="font-size:12.5px; margin-bottom:12px;">Verify BLAKE3 checksums across CAS segments and manifests, or inspect reclaimable pack bytes.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+                  <button class="pill primary" id="maint-verify-btn">Verify BLAKE3</button>
+                  <button class="pill" id="maint-compact-btn">Analyze Compact</button>
+                  <button class="pill" id="maint-diff-btn">Replay Diff</button>
+                  <button class="pill" id="refresh-btn">Refresh Store</button>
+                </div>
+                <div id="verify-output" class="mono muted" style="font-size:12px;"></div>
+              </div>
+
+              <div class="card">
+                <div style="font-size:14.5px; font-weight:600; margin-bottom:4px;">Portable Backup (.rmx)</div>
+                <div class="muted-2" style="font-size:12.5px; margin-bottom:12px;">Download a BLAKE3-verified snapshot of all buckets, statements, sources, and schedules — or restore one.</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+                  <button class="pill primary" id="maint-export-btn">Download .rmx Backup</button>
+                  <label class="pill" style="cursor:pointer;">
+                    Restore .rmx…
+                    <input type="file" id="maint-import-file" accept=".rmx,.json" style="display:none;" />
+                  </label>
+                </div>
+                <div class="mono muted" id="maint-backup-status" style="font-size:11.5px;"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:14.5px; font-weight:600;">Sample Dataset</div>
+                  <div class="muted-2" style="font-size:12.5px;">Seed demo runbooks, incident logs, and billing policies into the active bucket.</div>
+                </div>
+                <button class="pill" id="maint-demo-btn">Load Sample Memory</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -1531,30 +1887,50 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: Ingest Folder / Storage ==================== -->
+  <!-- ==================== MODAL: Add Data Source (Folder / Multi-File Picker / Cloud URI) ==================== -->
   <div class="modal-bg" id="modal-ingest">
-    <div class="modal">
+    <div class="modal wide">
       <div class="modal-head">
-        <h3>Ingest Folder</h3>
+        <h3>Add Data Source</h3>
         <button class="pill" data-close="modal-ingest">Close</button>
       </div>
       <div class="seg" id="ing-mode-seg" style="margin-bottom:14px;">
-        <button class="active" data-im="folder">Folder / Storage</button>
+        <button class="active" data-im="folder">Folder / Files / Cloud URI</button>
         <button data-im="note">Quick Note</button>
       </div>
 
       <div id="ing-folder-pane">
-        <div class="field" style="margin-bottom:10px;">
-          <label>Folder Path or Storage URI</label>
-          <input id="ing-source-uri" type="text" placeholder="/path/to/docs, ./knowledge, file:///..., s3://bucket/prefix" />
+        <div class="fs-browser">
+          <div class="fs-bar">
+            <button class="pill" id="fs-up-btn" type="button" title="Parent folder">↑ Up</button>
+            <button class="pill" id="fs-cwd-btn" type="button" title="Workspace folder">Workspace</button>
+            <button class="pill" id="fs-home-btn" type="button" title="Home folder">Home</button>
+            <input id="ing-source-uri" type="text" placeholder="/path/to/docs, s3://bucket/prefix, gs://..." style="flex:1; min-width:200px;" />
+            <button class="pill" id="fs-go-btn" type="button">Browse</button>
+          </div>
+          <div class="fs-list" id="fs-list">
+            <div class="empty mono">Loading folders…</div>
+          </div>
+          <div class="fs-foot">
+            <span id="fs-selection-summary">Entire current folder selected</span>
+            <button class="pill" id="fs-clear-sel-btn" type="button" style="display:none; padding:2px 8px; font-size:11px;">Clear file selection</button>
+          </div>
         </div>
+
         <div class="form-row">
+          <div class="field"><label>Source Name (optional)</label><input id="ing-source-name" type="text" placeholder="Engineering Runbooks" /></div>
           <div class="field"><label>Include Globs (optional)</label><input id="ing-globs" type="text" placeholder="**/*.md, **/*.txt, **/*.py" /></div>
-          <div class="field"><label>Metadata (optional)</label><input id="ing-folder-meta" type="text" placeholder="domain=docs" /></div>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin:10px 0 12px; flex-wrap:wrap;">
+        <div class="field" style="margin-bottom:10px;">
+          <label>Metadata (optional)</label>
+          <input id="ing-folder-meta" type="text" placeholder="domain=docs, team=eng" />
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:14px; margin:8px 0 12px; flex-wrap:wrap;">
           <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-            <input type="checkbox" id="ing-keep-in-place" checked /> Keep files in place (read &amp; chunk without duplicating)
+            <input type="checkbox" id="ing-keep-in-place" checked /> Keep files in place (no copy)
+          </label>
+          <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+            <input type="checkbox" id="ing-watch-enabled" checked /> Watch for live changes &amp; deletes
           </label>
         </div>
       </div>
@@ -1576,54 +1952,70 @@
 
       <div style="display:flex; justify-content:space-between; align-items:center; padding-top:12px; border-top:1px solid var(--border-soft);">
         <span class="mono muted" id="ing-status"></span>
-        <button class="pill primary" id="ing-submit-btn">Start Ingest Job</button>
+        <button class="pill primary" id="ing-submit-btn">Add Source &amp; Sync</button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== MODAL: Schedules Manager (Settings) ==================== -->
-  <div class="modal-bg" id="modal-schedules-mgr">
-    <div class="modal wide">
+  <!-- ==================== MODAL: Create New Bucket ==================== -->
+  <div class="modal-bg" id="modal-new-bucket">
+    <div class="modal">
       <div class="modal-head">
-        <h3>Schedules</h3>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span class="mono muted" id="ds-status"></span>
-          <button class="pill primary" id="open-schedule-modal-btn">+ New Schedule</button>
-          <button class="pill" data-close="modal-schedules-mgr">Close</button>
-        </div>
+        <h3>Create Bucket</h3>
+        <button class="pill" data-close="modal-new-bucket">Close</button>
       </div>
-      <div class="table-wrap" id="schedules-table"></div>
-      <div class="mono muted" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-soft); font-size:11px;">
-        Extractor configured via <span style="color:var(--ink-2);">.env</span> (<span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_PROVIDER</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_MODEL</span>, <span style="color:var(--ink-2);">RUMINEX_EXTRACTOR_BASE_URL</span>)
+      <div class="field" style="margin-bottom:12px;">
+        <label>Bucket Name</label>
+        <input id="new-bucket-input" type="text" placeholder="e.g. engineering, prod-incidents, research" />
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span class="mono muted" id="new-bucket-status"></span>
+        <button class="pill primary" id="new-bucket-create-btn">Create Bucket</button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== MODAL: Create Schedule ==================== -->
+  <!-- ==================== MODAL: Create Unified Schedule ==================== -->
   <div class="modal-bg" id="modal-schedule">
     <div class="modal">
       <div class="modal-head">
-        <h3>New Distill Schedule</h3>
+        <h3>New Scheduled Job</h3>
         <button class="pill" data-close="modal-schedule">Close</button>
       </div>
       <div class="form-row">
-        <div class="field"><label>Name</label><input id="sch-name" type="text" placeholder="Nightly Core → Derived" /></div>
+        <div class="field">
+          <label>Job Type</label>
+          <select id="sch-job-kind">
+            <option value="distill">Distill (Core → Derived)</option>
+            <option value="ingest">Source Sync (Ingest)</option>
+            <option value="verify">Verify BLAKE3 Integrity</option>
+            <option value="compact">Compact &amp; Storage Check</option>
+          </select>
+        </div>
         <div class="field">
           <label>Cadence</label>
           <select id="sch-cadence">
-            <option value="nightly">Nightly</option>
-            <option value="every_6h">Every 6h</option>
+            <option value="every_15m">Every 15m</option>
             <option value="hourly">Hourly</option>
+            <option value="every_6h">Every 6h</option>
+            <option value="nightly" selected>Nightly</option>
             <option value="weekly">Weekly</option>
             <option value="manual">Manual</option>
           </select>
         </div>
       </div>
       <div class="form-row">
+        <div class="field"><label>Name</label><input id="sch-name" type="text" placeholder="Nightly Core → Derived" /></div>
+        <div class="field" id="sch-source-field" style="display:none;">
+          <label>Target Source</label>
+          <select id="sch-source-id"><option value="">All sources in bucket</option></select>
+        </div>
+      </div>
+      <div class="form-row">
         <div class="field"><label>Hour (UTC)</label><input id="sch-hour" type="number" min="0" max="23" value="2" /></div>
         <div class="field"><label>Minute</label><input id="sch-min" type="number" min="0" max="59" value="0" /></div>
       </div>
-      <div class="form-row-3">
+      <div class="form-row-3" id="sch-distill-rules">
         <div class="field"><label>Promote ≥ Hits</label><input id="sch-hits" type="number" min="1" max="50" value="2" /></div>
         <div class="field"><label>Shed ≥ Misses</label><input id="sch-misses" type="number" min="1" max="50" value="3" /></div>
         <div class="field"><label>Min Vitality</label><input id="sch-vitality" type="number" step="0.05" min="0.05" max="0.95" value="0.25" /></div>
@@ -1658,62 +2050,6 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: Embedder ==================== -->
-  <div class="modal-bg" id="modal-embedder">
-    <div class="modal">
-      <div class="modal-head">
-        <h3>Embedder</h3>
-        <button class="pill" data-close="modal-embedder">Close</button>
-      </div>
-      <div class="seg" style="margin-bottom:14px;">
-        <button id="emb-tab-local" class="active">Local</button>
-        <button id="emb-tab-http">OpenAI / Ollama</button>
-      </div>
-      <div id="emb-local-fields">
-        <div class="field" style="margin-bottom:12px;"><label>Dimensions</label><input id="emb-dim" type="number" min="32" max="4096" step="32" value="256" /></div>
-      </div>
-      <div id="emb-http-fields" style="display:none;">
-        <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
-          <button class="pill" id="emb-preset-ollama" type="button">Preset: Ollama nomic-embed-text</button>
-          <button class="pill" id="emb-preset-openai" type="button">Preset: OpenAI text-embedding-3-small</button>
-        </div>
-        <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="emb-url" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
-        <div class="form-row">
-          <div class="field"><label>Model</label><input id="emb-model" type="text" placeholder="nomic-embed-text" /></div>
-          <div class="field"><label>API Key</label><input id="emb-key" type="password" placeholder="Optional" /></div>
-        </div>
-      </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px;">
-        <label class="mono muted-2"><input type="checkbox" id="emb-reembed" checked /> re-embed</label>
-        <button class="pill primary" id="emb-apply-btn">Apply</button>
-      </div>
-      <div class="mono muted" id="emb-status" style="margin-top:8px;"></div>
-    </div>
-  </div>
-
-  <!-- ==================== MODAL: Verify ==================== -->
-  <div class="modal-bg" id="modal-verify">
-    <div class="modal">
-      <div class="modal-head">
-        <h3>blake3 Integrity</h3>
-        <button class="pill" data-close="modal-verify">Close</button>
-      </div>
-      <div id="verify-output"><div class="empty">Verifying…</div></div>
-    </div>
-  </div>
-
-  <!-- ==================== MODAL: Token ==================== -->
-  <div class="modal-bg" id="modal-token">
-    <div class="modal">
-      <div class="modal-head">
-        <h3>Bearer Token</h3>
-        <button class="pill" data-close="modal-token">Close</button>
-      </div>
-      <div class="field" style="margin-bottom:12px;"><label>Token</label><input id="token-input" type="password" placeholder="Leave blank if open" /></div>
-      <button class="pill primary" id="token-save-btn">Save</button>
-    </div>
-  </div>
-
   <!-- ==================== MODAL: Command Palette (⌘K) ==================== -->
   <div class="modal-bg" id="modal-cmdk">
     <div class="modal">
@@ -1721,28 +2057,8 @@
         <h3>Command Palette</h3>
         <button class="pill" data-close="modal-cmdk">Esc</button>
       </div>
-      <input id="cmdk-input" type="text" placeholder="Jump to tab, run Distill, toggle Dark Mode, or find a statement…" style="width:100%;" />
+      <input id="cmdk-input" type="text" placeholder="Jump to tab, Settings, Sources, run Distill, or find a statement…" style="width:100%;" />
       <div id="cmdk-list" class="cmdk-list"></div>
-    </div>
-  </div>
-
-  <!-- ==================== MODAL: Use in Code (</>) ==================== -->
-  <div class="modal-bg" id="modal-code">
-    <div class="modal wide">
-      <div class="modal-head">
-        <h3>Use Ruminex in Code</h3>
-        <button class="pill" data-close="modal-code">Close</button>
-      </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
-        <div class="seg" id="code-lang-tabs">
-          <button class="active" data-lang="mcp">MCP (Claude / Cursor)</button>
-          <button data-lang="python">Python SDK</button>
-          <button data-lang="curl">curl (HTTP)</button>
-          <button data-lang="ts">TypeScript</button>
-        </div>
-        <button class="pill primary" id="code-copy-btn">Copy Snippet</button>
-      </div>
-      <pre class="code-pre" id="code-snippet-box"></pre>
     </div>
   </div>
 
@@ -1772,6 +2088,14 @@
       schedule: null,
       distillRuns: [],
       jobs: [],
+      sources: [],
+      fsPath: '',
+      fsParent: null,
+      fsHome: null,
+      fsCwd: null,
+      fsEntries: [],
+      fsSelectedPaths: [],
+      settingsSection: 'schedules',
       selectedJobId: null,
       jobsFilter: 'all',
       jobItemFilter: 'all',
@@ -1940,6 +2264,26 @@
       return res.text();
     }
 
+    async function apiTextWithHeaders(path) {
+      const headers = {};
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      const res = await fetch(path, { headers });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return { text: await res.text(), headers: res.headers };
+    }
+
+    function setRunningJob(label) {
+      const pill = $('live-job-pill');
+      const lbl = $('live-job-label');
+      if (!pill || !lbl) return;
+      if (label) {
+        lbl.textContent = label;
+        pill.classList.add('active');
+      } else {
+        pill.classList.remove('active');
+      }
+    }
+
     function highlightBytes(text, byteStart, byteEnd, cls = 'hl-derived') {
       const enc = new TextEncoder();
       const dec = new TextDecoder();
@@ -1969,14 +2313,23 @@
       state.tab = tab;
       document.querySelectorAll('.nav-tab').forEach((el) => el.classList.toggle('active', el.dataset.tab === tab));
       document.querySelectorAll('.view').forEach((el) => el.classList.toggle('active', el.id === `tab-${tab}`));
+      const sBtn = $('open-settings-btn');
+      if (sBtn) sBtn.classList.toggle('soft-derived', tab === 'settings');
       if (tab === 'overview') renderOverview();
       if (tab === 'derived') { renderDerivedList(); renderMemoryGraph(); }
       if (tab === 'core') { renderCasPackBar(); renderChunkList(); }
       if (tab === 'jobs') renderJobsTab();
+      if (tab === 'settings') renderSettingsPage();
       if (tab === 'search') {
         renderRecentSearches();
         setTimeout(() => $('search-input').focus(), 40);
       }
+    }
+
+    function openSettings(sec = null) {
+      if (sec) state.settingsSection = sec;
+      switchTab('settings');
+      renderSettingsPage();
     }
 
     document.querySelectorAll('.nav-tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -1985,34 +2338,26 @@
     $('ov-core-card').addEventListener('click', () => switchTab('core'));
     $('ov-goto-search').addEventListener('click', () => switchTab('search'));
     $('ov-goto-core').addEventListener('click', () => openIngestModal());
+    $('open-settings-btn').addEventListener('click', () => openSettings());
+    $('live-job-pill').addEventListener('click', () => switchTab('jobs'));
 
-    // Topbar settings menu
-    (() => {
-      const btn = $('more-menu-btn');
-      const pop = $('more-menu-pop');
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        pop.classList.toggle('open');
+    $('settings-nav').querySelectorAll('.settings-nav-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.settingsSection = b.dataset.sec;
+        renderSettingsPage();
       });
-      pop.addEventListener('click', () => pop.classList.remove('open'));
-      document.addEventListener('click', (e) => {
-        if (!e.target.closest('.menu-wrap')) pop.classList.remove('open');
-      });
-    })();
-
-    function openSchedulesModal() {
-      renderSchedulesModal();
-      $('modal-schedules-mgr').classList.add('open');
-    }
-    if ($('open-schedules-btn')) $('open-schedules-btn').addEventListener('click', openSchedulesModal);
+    });
 
     function openIngestModal() {
       $('ing-status').textContent = '';
+      $('ing-source-name').value = '';
+      state.fsSelectedPaths = [];
       $('modal-ingest').classList.add('open');
-      setTimeout(() => {
-        const el = state.ingestMode === 'folder' ? $('ing-source-uri') : $('ing-key');
-        if (el) el.focus();
-      }, 40);
+      if (state.ingestMode === 'folder') {
+        loadFsBrowser(state.fsPath || '');
+      } else {
+        setTimeout(() => { if ($('ing-key')) $('ing-key').focus(); }, 40);
+      }
     }
 
     document.addEventListener('keydown', (e) => {
@@ -2026,12 +2371,10 @@
       }
       if (e.key === 'Escape') {
         document.querySelectorAll('.modal-bg.open').forEach((m) => m.classList.remove('open'));
-        $('more-menu-pop').classList.remove('open');
       }
     });
     $('theme-toggle-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
     $('open-cmdk-btn').addEventListener('click', openCmdK);
-    $('open-code-btn').addEventListener('click', openCodeModal);
 
     /* ==================== DATA REFRESH ==================== */
     async function refreshAll() {
@@ -2050,39 +2393,51 @@
         state.embedder = embedder;
         state.extractor = extractor;
         state.schedules = schedules || [];
-        state.schedule = state.schedules.find((s) => s.enabled && s.cadence !== 'manual') || state.schedules[0] || null;
+        state.schedule = state.schedules.find((s) => s.enabled && s.cadence !== 'manual' && (s.job_kind || 'distill') === 'distill') || state.schedules[0] || null;
         state.distillRuns = runs || [];
         state.epochs = epochs;
         state.jobs = Array.isArray(jobs) ? jobs : [];
 
         const bucketList = buckets.length ? buckets : ['default'];
         if (!bucketList.includes(state.bucket)) state.bucket = bucketList[0];
-        $('bucket-select').innerHTML = bucketList.map((b) => `<option value="${esc(b)}" ${b === state.bucket ? 'selected' : ''}>${esc(b)}</option>`).join('');
-        $('embedder-pill').textContent = `${embedder.name.replace('local-deterministic-', 'local-')} · ${embedder.dim}d`;
+        $('bucket-select').innerHTML = bucketList
+          .map((b) => `<option value="${esc(b)}" ${b === state.bucket ? 'selected' : ''}>${esc(b)}</option>`)
+          .join('') + '<option value="__new__">+ New Bucket…</option>';
+        if ($('embedder-pill')) $('embedder-pill').textContent = `${embedder.name.replace('local-deterministic-', 'local-')} · ${embedder.dim}d`;
+        if ($('ext-current-pill')) $('ext-current-pill').textContent = `${extractor.name} (${extractor.source || 'default'})`;
         $('live-dot').style.background = 'var(--derived)';
 
-        const [graph, memories, objects, chunks, candidates] = await Promise.all([
+        const [graph, memories, objects, chunks, candidates, sources] = await Promise.all([
           api(`/v1/graph/${encodeURIComponent(state.bucket)}`),
           api(`/v1/memories/${encodeURIComponent(state.bucket)}?include_retired=true`),
           api(`/v1/objects/${encodeURIComponent(state.bucket)}`),
           api(`/v1/chunks/${encodeURIComponent(state.bucket)}?limit=250`),
           api(`/v1/candidates/${encodeURIComponent(state.bucket)}?limit=30`),
+          api(`/v1/sources?bucket=${encodeURIComponent(state.bucket)}`).catch(() => []),
         ]);
         state.graph = graph;
         state.memories = memories;
         state.objects = objects;
         state.chunks = chunks;
         state.candidates = candidates;
+        state.sources = Array.isArray(sources) ? sources : [];
 
         $('nav-derived-count').textContent = memories.filter((m) => !m.retired).length;
         $('nav-core-count').textContent = chunks.length;
+        if ($('core-sources-count')) $('core-sources-count').textContent = state.sources.length;
 
         const minHits = state.schedule ? state.schedule.min_core_hits : 2;
         const hotCount = chunks.filter((c) => c.hit_count >= minHits && !c.is_distilled).length;
         const fadingCount = memories.filter((m) => memStatus(m) === 'fading').length;
+        const staleCount = memories.filter((m) => !m.retired && m.stale && !m.pinned).length;
         if ($('q-hot-count')) $('q-hot-count').textContent = hotCount;
         if ($('q-fading-count')) $('q-fading-count').textContent = fadingCount;
         if ($('tab-sched-count')) $('tab-sched-count').textContent = state.schedules.length;
+        const shedBtn = $('derived-shed-stale-btn');
+        if (shedBtn) {
+          shedBtn.style.display = staleCount > 0 ? 'inline-flex' : 'none';
+          shedBtn.textContent = `Shed Stale (${staleCount})`;
+        }
 
         if (!state.selectedMemoryId && memories.length) state.selectedMemoryId = memories[0].memory_id;
         if (!state.selectedChunkId && chunks.length) state.selectedChunkId = chunks[0].span_id;
@@ -2093,7 +2448,7 @@
         renderCasPackBar();
         renderChunkList();
         renderJobsTab();
-        renderSchedulesModal();
+        renderSettingsPage();
       } catch (err) {
         $('live-dot').style.background = 'var(--danger)';
         console.error(err);
@@ -2101,12 +2456,36 @@
     }
 
     $('bucket-select').addEventListener('change', (e) => {
+      if (e.target.value === '__new__') {
+        e.target.value = state.bucket;
+        $('new-bucket-input').value = '';
+        $('new-bucket-status').textContent = '';
+        $('modal-new-bucket').classList.add('open');
+        setTimeout(() => $('new-bucket-input').focus(), 40);
+        return;
+      }
       state.bucket = e.target.value;
       state.selectedMemoryId = null;
       state.selectedChunkId = null;
       refreshAll();
     });
-    $('refresh-btn').addEventListener('click', refreshAll);
+
+    $('new-bucket-create-btn').addEventListener('click', async () => {
+      const name = $('new-bucket-input').value.trim();
+      if (!name) { $('new-bucket-status').textContent = 'Enter a bucket name'; return; }
+      $('new-bucket-status').textContent = 'Creating…';
+      try {
+        await api('/v1/buckets', { method: 'POST', body: JSON.stringify({ bucket: name }) });
+        state.bucket = name;
+        $('modal-new-bucket').classList.remove('open');
+        showToast(`Bucket "${name}" ready`);
+        await refreshAll();
+      } catch (err) {
+        $('new-bucket-status').textContent = err.message;
+      }
+    });
+    $('new-bucket-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('new-bucket-create-btn').click(); });
+    $('refresh-btn').addEventListener('click', () => { refreshAll(); showToast('Store refreshed'); });
 
     /* ==================== TAB 1: OVERVIEW ==================== */
     $('mode-hits-btn').addEventListener('click', () => {
@@ -2729,6 +3108,7 @@
     const tablePager = {
       derived: { page: 1, pageSize: 20 },
       core: { page: 1, pageSize: 20 },
+      sources: { page: 1, pageSize: 20 },
       jobs: { page: 1, pageSize: 20 },
     };
 
@@ -2748,9 +3128,9 @@
 
     /**
      * Reusable fixed-height scrollable + paginated table component.
-     * Shared across Jobs, Core (Chunks & Documents), and Derived (Table view).
+     * Shared across Jobs, Core (Sources, Documents, Chunks), and Derived (Table view).
      */
-    function renderDataTable(hostId, pagerKey, { columns, rows, emptyText, rowGroupKey, onView, rerender }) {
+    function renderDataTable(hostId, pagerKey, { columns, rows, emptyText, rowGroupKey, onView, renderActions, afterRender, rerender }) {
       const host = $(hostId);
       if (!host) return;
       const pager = tablePager[pagerKey] || (tablePager[pagerKey] = { page: 1, pageSize: 20 });
@@ -2774,12 +3154,13 @@
               const align = col.align ? `text-align:${col.align};` : '';
               return `<td style="${align}">${col.render(row)}</td>`;
             }).join('');
+            const actionHtml = renderActions
+              ? renderActions(row, localIdx)
+              : `<button class="pill dt-view-btn" data-dt-idx="${localIdx}" style="padding:3px 10px; font-size:11.5px;">View</button>`;
             return `
               <tr class="${isBreak ? 'dt-group-break' : ''}" data-dt-idx="${localIdx}">
                 ${cells}
-                <td style="text-align:right; white-space:nowrap;">
-                  <button class="pill dt-view-btn" data-dt-idx="${localIdx}" style="padding:3px 10px; font-size:11.5px;">View</button>
-                </td>
+                <td style="text-align:right; white-space:nowrap;">${actionHtml}</td>
               </tr>
             `;
           }).join('')
@@ -2817,6 +3198,7 @@
 
       host.querySelectorAll('tbody tr[data-dt-idx]').forEach((tr) => {
         tr.addEventListener('click', (e) => {
+          if (e.target.closest('button, input, a, .no-row-click')) return;
           const idx = +tr.dataset.dtIdx;
           const row = pageRows[idx];
           if (row && onView) onView(row);
@@ -2829,6 +3211,7 @@
           if (row && onView) onView(row);
         });
       });
+      if (afterRender) afterRender(host, pageRows);
       const sizeSel = host.querySelector('.dt-page-size');
       if (sizeSel) sizeSel.addEventListener('change', () => {
         pager.pageSize = +sizeSel.value || 20;
@@ -3328,9 +3711,115 @@
       }
     }
 
-    /* ==================== TAB 3: CORE (CHUNK-FIRST) ==================== */
+    /* ==================== TAB 3: CORE (SOURCES | DOCUMENTS | CHUNKS) & FOLDER/MULTI-FILE PICKER ==================== */
     $('open-ingest-btn').addEventListener('click', () => openIngestModal());
     if ($('jobs-ingest-btn')) $('jobs-ingest-btn').addEventListener('click', () => openIngestModal());
+
+    function updateFsSelectionSummary() {
+      const el = $('fs-selection-summary');
+      const clr = $('fs-clear-sel-btn');
+      if (!el) return;
+      const n = state.fsSelectedPaths.length;
+      if (n > 0) {
+        el.textContent = `${n} file${n === 1 ? '' : 's'} selected in place`;
+        if (clr) clr.style.display = 'inline-flex';
+      } else {
+        el.textContent = state.fsPath ? `Entire folder selected: ${state.fsPath}` : 'Enter a folder path or cloud URI (s3://, gs://, az://)';
+        if (clr) clr.style.display = 'none';
+      }
+    }
+
+    async function loadFsBrowser(targetPath = '') {
+      const list = $('fs-list');
+      if (!list) return;
+      if (targetPath && /^(s3|gs|az):\/\//i.test(targetPath.trim())) {
+        state.fsSelectedPaths = [];
+        list.innerHTML = `<div class="empty mono">Cloud storage URI detected (${esc(targetPath)}). Click <strong>Add Source &amp; Sync</strong> to connect.</div>`;
+        updateFsSelectionSummary();
+        return;
+      }
+      list.innerHTML = '<div class="empty mono">Loading folders…</div>';
+      try {
+        const qs = targetPath ? `?path=${encodeURIComponent(targetPath)}` : '';
+        const res = await api(`/v1/fs/browse${qs}`);
+        state.fsPath = res.path || '';
+        state.fsParent = res.parent || null;
+        state.fsHome = res.home || null;
+        state.fsCwd = res.cwd || null;
+        state.fsEntries = res.entries || [];
+        state.fsSelectedPaths = [];
+        $('ing-source-uri').value = state.fsPath;
+        if ($('fs-up-btn')) $('fs-up-btn').disabled = !state.fsParent;
+        renderFsList();
+        updateFsSelectionSummary();
+      } catch (err) {
+        list.innerHTML = `<div class="empty mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+      }
+    }
+
+    function renderFsList() {
+      const list = $('fs-list');
+      if (!list) return;
+      const entries = state.fsEntries || [];
+      if (!entries.length) {
+        list.innerHTML = '<div class="empty mono">Empty folder.</div>';
+        return;
+      }
+      const selSet = new Set(state.fsSelectedPaths);
+      list.innerHTML = entries.map((en, idx) => {
+        if (en.is_dir) {
+          return `
+            <div class="fs-row" data-fs-dir="${idx}">
+              <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                <span class="mono" style="color:var(--core); font-weight:700;">📁</span>
+                <span class="mono" style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(en.name)}/</span>
+              </div>
+              <span class="mono muted" style="font-size:11px;">Open →</span>
+            </div>
+          `;
+        }
+        const checked = selSet.has(en.path);
+        return `
+          <label class="fs-row ${checked ? 'selected' : ''}" data-fs-file="${idx}">
+            <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+              <input type="checkbox" class="fs-file-chk" data-path="${esc(en.path)}" ${checked ? 'checked' : ''} />
+              <span class="mono" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(en.name)}</span>
+            </div>
+            <span class="mono muted" style="font-size:11px; flex-shrink:0;">${fmtBytes(en.size)}</span>
+          </label>
+        `;
+      }).join('');
+
+      list.querySelectorAll('[data-fs-dir]').forEach((row) => {
+        row.addEventListener('click', () => {
+          const en = entries[+row.dataset.fsDir];
+          if (en) loadFsBrowser(en.path);
+        });
+      });
+      list.querySelectorAll('.fs-file-chk').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const p = chk.dataset.path;
+          if (chk.checked) {
+            if (!state.fsSelectedPaths.includes(p)) state.fsSelectedPaths.push(p);
+          } else {
+            state.fsSelectedPaths = state.fsSelectedPaths.filter((x) => x !== p);
+          }
+          chk.closest('.fs-row')?.classList.toggle('selected', chk.checked);
+          updateFsSelectionSummary();
+        });
+      });
+    }
+
+    if ($('fs-up-btn')) $('fs-up-btn').addEventListener('click', () => { if (state.fsParent) loadFsBrowser(state.fsParent); });
+    if ($('fs-cwd-btn')) $('fs-cwd-btn').addEventListener('click', () => loadFsBrowser(state.fsCwd || ''));
+    if ($('fs-home-btn')) $('fs-home-btn').addEventListener('click', () => loadFsBrowser(state.fsHome || '~'));
+    if ($('fs-go-btn')) $('fs-go-btn').addEventListener('click', () => loadFsBrowser($('ing-source-uri').value.trim()));
+    if ($('ing-source-uri')) $('ing-source-uri').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); loadFsBrowser($('ing-source-uri').value.trim()); } });
+    if ($('fs-clear-sel-btn')) $('fs-clear-sel-btn').addEventListener('click', () => {
+      state.fsSelectedPaths = [];
+      renderFsList();
+      updateFsSelectionSummary();
+    });
 
     $('ing-mode-seg').querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
@@ -3338,7 +3827,8 @@
         $('ing-mode-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
         $('ing-folder-pane').style.display = state.ingestMode === 'folder' ? 'block' : 'none';
         $('ing-note-pane').style.display = state.ingestMode === 'note' ? 'block' : 'none';
-        $('ing-submit-btn').textContent = state.ingestMode === 'folder' ? 'Start Ingest Job' : 'Save Note';
+        $('ing-submit-btn').textContent = state.ingestMode === 'folder' ? 'Add Source & Sync' : 'Save Note';
+        if (state.ingestMode === 'folder' && !state.fsEntries.length) loadFsBrowser(state.fsPath || '');
       });
     });
 
@@ -3354,6 +3844,7 @@
       if (state.ingestMode === 'folder') {
         const source_uri = $('ing-source-uri').value.trim();
         if (!source_uri) { $('ing-status').textContent = 'Folder path or storage URI required'; return; }
+        const name = ($('ing-source-name')?.value || '').trim() || null;
         const include_globs = $('ing-globs').value.split(',').map((s) => s.trim()).filter(Boolean);
         const metadata = {};
         $('ing-folder-meta').value.split(',').forEach((pair) => {
@@ -3361,33 +3852,40 @@
           if (k && v) metadata[k] = v;
         });
         const keep_in_place = $('ing-keep-in-place').checked;
+        const watch_enabled = $('ing-watch-enabled') ? $('ing-watch-enabled').checked : false;
         btn.disabled = true;
-        $('ing-status').textContent = 'Scanning & chunking folder…';
+        $('ing-status').textContent = 'Registering source & syncing…';
+        setRunningJob('Syncing source…');
         try {
-          const job = await api('/v1/jobs/ingest', {
+          const resp = await api('/v1/sources', {
             method: 'POST',
             body: JSON.stringify({
-              source_uri,
+              name,
               bucket: state.bucket,
+              source_uri,
+              selected_paths: state.fsSelectedPaths,
               keep_in_place,
+              watch_enabled,
               include_globs,
               exclude_globs: [],
               metadata,
-              index_now: true,
+              sync_now: true,
             }),
           });
-          $('ing-status').textContent = job.summary;
-          state.selectedJobId = job.job_id;
-          state.jobItemFilter = 'all';
+          const job = resp.job;
+          $('ing-status').textContent = job ? job.summary : 'Source registered ✓';
           await refreshAll();
           $('modal-ingest').classList.remove('open');
-          switchTab('jobs');
-          openJobDetailModal(job);
-          showToast(`Ingest job finished: ${job.summary}`);
+          state.coreViewMode = 'sources';
+          $('core-view-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.v === 'sources'));
+          switchTab('core');
+          if (job) openJobDetailModal(job);
+          showToast(job ? `Source synced: ${job.summary}` : 'Source added');
         } catch (err) {
           $('ing-status').textContent = err.message;
         } finally {
           btn.disabled = false;
+          setRunningJob(null);
         }
         return;
       }
@@ -3428,6 +3926,7 @@
     $('core-search-input').addEventListener('input', (e) => {
       state.coreSearch = e.target.value.trim().toLowerCase();
       tablePager.core.page = 1;
+      tablePager.sources.page = 1;
       renderChunkList();
     });
 
@@ -3436,11 +3935,148 @@
       if (!st) return;
       const packB = st.pack_bytes_on_disk || 0;
       const el = $('cas-pack-meta');
-      if (el) el.textContent = `${state.chunks.length} chunks · ${fmtBytes(packB)}`;
+      if (el) el.textContent = `${state.sources.length} sources · ${state.chunks.length} chunks · ${fmtBytes(packB)}`;
+    }
+
+    function openFirstDerivedForSpan(spanId) {
+      const match = state.memories.find((m) => (m.source_refs || []).some((sr) => sr.span_id === spanId));
+      if (match) {
+        state.selectedMemoryId = match.memory_id;
+        loadDerivedDetail(match.memory_id, true);
+      } else {
+        showToast('No linked Derived statement found for this chunk');
+      }
     }
 
     function renderChunkList() {
       const q = state.coreSearch;
+      const filterGroup = $('core-filter-group');
+      if (filterGroup) filterGroup.style.display = state.coreViewMode === 'sources' ? 'none' : 'inline-flex';
+
+      if (state.coreViewMode === 'sources') {
+        const srcs = (state.sources || []).filter((s) => {
+          if (!q) return true;
+          return `${s.name} ${s.source_uri} ${s.connector} ${s.last_summary || ''}`.toLowerCase().includes(q);
+        });
+        renderDataTable('core-table-host', 'sources', {
+          rows: srcs,
+          emptyText: 'No data sources yet. Click <strong>+ Add Source</strong> to connect a local folder, pick multiple files in place, or point to S3 / GCS / Azure.',
+          rerender: renderChunkList,
+          onView: (s) => {
+            if (s.last_job_id) {
+              const j = allMergedJobs().find((x) => x.job_id === s.last_job_id);
+              if (j) { openJobDetailModal(j); return; }
+            }
+            openSourceSyncNow(s);
+          },
+          columns: [
+            {
+              label: 'Source',
+              render: (s) => `
+                <div style="font-weight:600; font-size:13px;">${esc(s.name)} ${s.selected_paths && s.selected_paths.length ? `<span class="badge core">${s.selected_paths.length} files</span>` : ''}</div>
+                <div class="mono muted-2 dt-cell-trunc" style="font-size:11px;">${esc(s.source_uri)}</div>
+              `,
+            },
+            {
+              label: 'Type',
+              render: (s) => `<span class="tier-tag tier-c">${esc((s.connector || 'file').toUpperCase())}</span>`,
+            },
+            {
+              label: 'Mode',
+              render: (s) => `<span class="mono muted-2" style="font-size:11.5px;">${s.keep_in_place ? 'in-place' : 'CAS copy'}</span>`,
+            },
+            {
+              label: 'Live Watch',
+              render: (s) => {
+                const isLocal = (s.connector || 'file') === 'file';
+                return `
+                  <button class="switch-btn ${s.watch_enabled ? 'on' : ''} src-watch-btn no-row-click"
+                    data-sid="${esc(s.source_id)}" ${isLocal ? '' : 'disabled'}
+                    title="${isLocal ? (s.watch_enabled ? 'Live file watcher ON (click to disable)' : 'Enable live file watcher') : 'Use Settings → Schedules for cloud sources'}">
+                    <span class="switch-knob"></span>
+                  </button>
+                `;
+              },
+            },
+            {
+              label: 'Docs / Chunks',
+              align: 'right',
+              render: (s) => `<span class="mono">${s.doc_count || 0} / ${s.chunk_count || 0}</span>`,
+            },
+            {
+              label: 'Last Sync',
+              render: (s) => {
+                if (!s.last_sync_at_ms) return '<span class="mono muted">Never</span>';
+                const cls = s.last_status === 'succeeded' ? 'derived' : s.last_status === 'partial' ? 'fading' : 'danger';
+                return `
+                  <button class="badge ${cls} src-job-btn no-row-click" data-jid="${esc(s.last_job_id || '')}" style="border:none; cursor:pointer;" title="${esc(s.last_summary || '')}">
+                    ${esc(s.last_status || 'ok')} · ${fmtTime(s.last_sync_at_ms)}
+                  </button>
+                `;
+              },
+            },
+          ],
+          renderActions: (s) => `
+            <div style="display:inline-flex; gap:5px; align-items:center;">
+              <button class="pill soft-derived src-sync-btn no-row-click" data-sid="${esc(s.source_id)}" style="padding:3px 9px; font-size:11.5px;">Sync</button>
+              <button class="pill danger src-del-btn no-row-click" data-sid="${esc(s.source_id)}" style="padding:3px 9px; font-size:11.5px;">Remove</button>
+            </div>
+          `,
+          afterRender: (host) => {
+            host.querySelectorAll('.src-watch-btn').forEach((b) => {
+              b.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const s = state.sources.find((x) => x.source_id === b.dataset.sid);
+                if (!s) return;
+                const next = !s.watch_enabled;
+                b.disabled = true;
+                try {
+                  await api(`/v1/sources/${encodeURIComponent(s.source_id)}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ watch_enabled: next }),
+                  });
+                  showToast(`${s.name}: live watch ${next ? 'enabled' : 'disabled'}`);
+                  await refreshAll();
+                } catch (err) {
+                  showToast(err.message);
+                } finally {
+                  b.disabled = false;
+                }
+              });
+            });
+            host.querySelectorAll('.src-sync-btn').forEach((b) => {
+              b.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const s = state.sources.find((x) => x.source_id === b.dataset.sid);
+                if (s) openSourceSyncNow(s, b);
+              });
+            });
+            host.querySelectorAll('.src-del-btn').forEach((b) => {
+              b.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await api(`/v1/sources/${encodeURIComponent(b.dataset.sid)}`, { method: 'DELETE' });
+                showToast('Source removed (existing indexed documents kept)');
+                await refreshAll();
+              });
+            });
+            host.querySelectorAll('.src-job-btn').forEach((b) => {
+              b.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const jid = b.dataset.jid;
+                if (!jid) return;
+                const found = allMergedJobs().find((x) => x.job_id === jid);
+                if (found) { openJobDetailModal(found); return; }
+                try {
+                  const j = await api(`/v1/jobs/${encodeURIComponent(jid)}`);
+                  openJobDetailModal(j);
+                } catch {}
+              });
+            });
+          },
+        });
+        return;
+      }
+
       const filtered = state.chunks.filter((c) => {
         if (state.coreFilter === 'hot' && c.hit_count < 2) return false;
         if (state.coreFilter === 'distilled' && !c.is_distilled) return false;
@@ -3518,7 +4154,9 @@
           },
           {
             label: 'Derived',
-            render: (c) => c.is_distilled ? '<span class="tier-tag tier-d" title="Distilled into Derived">D</span>' : '<span class="muted">—</span>',
+            render: (c) => c.is_distilled
+              ? `<button class="tier-tag tier-d clickable jump-derived-btn no-row-click" data-span="${esc(c.span_id)}" style="border:none;" title="Open linked Derived statement">D</button>`
+              : '<span class="muted">—</span>',
           },
           {
             label: 'Hits',
@@ -3531,7 +4169,31 @@
             render: (c) => `<span class="mono muted">${fmtBytes(c.byte_len)}</span>`,
           },
         ],
+        afterRender: (host) => {
+          host.querySelectorAll('.jump-derived-btn').forEach((b) => {
+            b.addEventListener('click', (e) => {
+              e.stopPropagation();
+              openFirstDerivedForSpan(b.dataset.span);
+            });
+          });
+        },
       });
+    }
+
+    async function openSourceSyncNow(s, btnEl = null) {
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Syncing…'; }
+      setRunningJob(`Syncing ${s.name}…`);
+      try {
+        const job = await api(`/v1/sources/${encodeURIComponent(s.source_id)}/sync`, { method: 'POST', body: '{}' });
+        await refreshAll();
+        showToast(`${s.name}: ${job.summary}`);
+        openJobDetailModal(job);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Sync'; }
+        setRunningJob(null);
+      }
     }
 
     async function loadChunkDetail(spanId) {
@@ -3540,23 +4202,50 @@
       const panel = openDetailModal(`${c.key} · chunk #${c.ordinal}`);
       const keyPath = c.key.split('/').map(encodeURIComponent).join('/');
       try {
-        const raw = await apiText(`/v1/objects/${encodeURIComponent(c.bucket)}/${keyPath}?version=${encodeURIComponent(c.version_id)}`);
+        const { text: raw, headers } = await apiTextWithHeaders(`/v1/objects/${encodeURIComponent(c.bucket)}/${keyPath}?version=${encodeURIComponent(c.version_id)}`);
+        const drifted = headers.get('x-ruminex-drift') === 'true';
+        const storageMode = headers.get('x-ruminex-storage-mode') || 'cas';
+        const sourceUri = headers.get('x-ruminex-source-uri') || '';
+        const sourceId = headers.get('x-ruminex-source-id') || '';
         const metaTags = Object.entries(c.metadata || {}).map(([k, v]) => `<span class="entity-tag">${esc(k)}=${esc(v)}</span>`).join('');
         panel.innerHTML = `
+          ${drifted ? `
+            <div class="drift-banner">
+              <div><strong>Modified on disk</strong> — File hash changed since last ingest. Byte offsets may have shifted.</div>
+              ${sourceId ? `<button class="pill primary" id="chunk-resync-btn">Re-sync Source Now</button>` : ''}
+            </div>
+          ` : ''}
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span class="badge core">#${esc(c.content_hash.slice(0, 10))}</span>
+              <span class="badge shed">${storageMode === 'reference' ? 'in-place' : 'CAS'}</span>
               <span class="mono muted">bytes ${c.byte_start}..${c.byte_end} (${fmtBytes(c.byte_len)}) · ${c.hit_count} hits</span>
-              ${c.is_distilled ? '<span class="badge derived">distilled</span>' : ''}
+              ${c.is_distilled ? `<button class="badge derived" id="chunk-jump-derived" style="border:none; cursor:pointer;" title="View linked Derived statement">distilled →</button>` : ''}
             </div>
             <button class="pill" id="chunk-expand-btn">± Context</button>
           </div>
+          ${sourceUri ? `<div class="mono muted" style="font-size:11px; margin-bottom:8px; word-break:break-all;">${esc(sourceUri)}</div>` : ''}
           ${metaTags ? `<div class="entity-row" style="margin-bottom:12px;">${metaTags}</div>` : ''}
           <div id="chunk-body-wrap">
             <div class="raw-box" style="max-height:54vh;">${highlightBytes(raw, c.byte_start, c.byte_end, c.hit_count >= 2 && !c.is_distilled ? 'hl-fading' : 'hl-derived')}</div>
           </div>
         `;
 
+        const resyncBtn = panel.querySelector('#chunk-resync-btn');
+        if (resyncBtn && sourceId) {
+          resyncBtn.addEventListener('click', async () => {
+            resyncBtn.disabled = true;
+            resyncBtn.textContent = 'Re-syncing…';
+            const job = await api(`/v1/sources/${encodeURIComponent(sourceId)}/sync`, { method: 'POST', body: '{}' });
+            await refreshAll();
+            showToast(`Re-synced: ${job.summary}`);
+            const updatedChunk = state.chunks.find((x) => x.key === c.key && x.ordinal === c.ordinal) || state.chunks.find((x) => x.key === c.key);
+            if (updatedChunk) loadChunkDetail(updatedChunk.span_id);
+            else $('modal-detail').classList.remove('open');
+          });
+        }
+        const jumpD = panel.querySelector('#chunk-jump-derived');
+        if (jumpD) jumpD.addEventListener('click', () => openFirstDerivedForSpan(c.span_id));
         panel.querySelector('#chunk-expand-btn').addEventListener('click', async () => {
           panel.querySelector('#chunk-body-wrap').innerHTML = '<div class="empty mono">Expanding…</div>';
           const win = await api('/v1/spans/expand', {
@@ -3575,7 +4264,7 @@
       }
     }
 
-    /* ==================== TAB 5: JOBS & SETTINGS SCHEDULES ==================== */
+    /* ==================== TAB 5: JOBS & TAB 6: SETTINGS ==================== */
     $('jobs-filter-group').querySelectorAll('button').forEach((b) => {
       b.addEventListener('click', () => {
         state.jobsFilter = b.dataset.k;
@@ -3585,20 +4274,40 @@
       });
     });
 
+    function syncScheduleModalFields() {
+      const kind = $('sch-job-kind').value;
+      const srcField = $('sch-source-field');
+      const rules = $('sch-distill-rules');
+      if (srcField) srcField.style.display = kind === 'ingest' ? 'block' : 'none';
+      if (rules) rules.style.display = kind === 'distill' ? 'grid' : 'none';
+    }
+    if ($('sch-job-kind')) $('sch-job-kind').addEventListener('change', syncScheduleModalFields);
+
     $('open-schedule-modal-btn').addEventListener('click', () => {
       $('sch-name').value = '';
       $('sch-modal-status').textContent = '';
+      const srcSel = $('sch-source-id');
+      if (srcSel) {
+        srcSel.innerHTML = '<option value="">All sources in bucket</option>' +
+          (state.sources || []).map((s) => `<option value="${esc(s.source_id)}">${esc(s.name)} (${esc(s.connector)})</option>`).join('');
+      }
+      syncScheduleModalFields();
       $('modal-schedule').classList.add('open');
       setTimeout(() => $('sch-name').focus(), 40);
     });
 
     $('sch-create-btn').addEventListener('click', async () => {
       $('sch-modal-status').textContent = 'Creating…';
+      const job_kind = $('sch-job-kind').value || 'distill';
+      const source_id = job_kind === 'ingest' ? ($('sch-source-id').value || null) : null;
+      const defaultLabels = { distill: 'Distill', ingest: 'Source Sync', verify: 'Verify Integrity', compact: 'Compact Store' };
       try {
         await api('/v1/distill/schedules', {
           method: 'POST',
           body: JSON.stringify({
-            name: $('sch-name').value.trim() || `${$('sch-cadence').value} Distill`,
+            name: $('sch-name').value.trim() || `${$('sch-cadence').value} ${defaultLabels[job_kind] || job_kind}`,
+            job_kind,
+            source_id,
             enabled: $('sch-enabled').checked,
             cadence: $('sch-cadence').value,
             run_at_hour_utc: +$('sch-hour').value || 0,
@@ -3612,30 +4321,59 @@
         });
         $('modal-schedule').classList.remove('open');
         $('ds-status').textContent = 'Schedule created ✓';
+        showToast('Schedule created');
         await refreshAll();
       } catch (err) {
         $('sch-modal-status').textContent = err.message;
       }
     });
 
+    function renderSettingsPage() {
+      const sec = state.settingsSection || 'schedules';
+      $('settings-nav').querySelectorAll('.settings-nav-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.sec === sec);
+      });
+      document.querySelectorAll('.settings-pane').forEach((p) => {
+        p.classList.toggle('active', p.id === `settings-sec-${sec}`);
+      });
+      renderSchedulesModal();
+      renderCodeSnippet();
+      if (state.embedder && $('emb-dim')) $('emb-dim').value = state.embedder.dim || 256;
+      if ($('token-input')) $('token-input').value = state.token || '';
+      if (state.extractor && $('ext-kind')) {
+        const isHttp = state.extractor.kind === 'openai_compatible';
+        $('ext-kind').value = isHttp ? 'openai_compatible' : 'local';
+        if ($('ext-http-fields')) $('ext-http-fields').style.display = isHttp ? 'block' : 'none';
+      }
+    }
+
     function renderSchedulesModal() {
       const tbl = $('schedules-table');
       if (!tbl) return;
       const scheds = state.schedules || [];
+      const kindBadge = (k) => k === 'ingest' ? '<span class="tier-tag tier-c">INGEST</span>'
+        : k === 'distill' ? '<span class="tier-tag tier-d">DISTILL</span>'
+        : `<span class="tier-tag tier-b">${esc((k || 'distill').toUpperCase())}</span>`;
       tbl.innerHTML = scheds.length
         ? `<table>
-            <thead><tr><th>Name</th><th>Cadence</th><th>Rules</th><th>Status</th><th>Next Run</th><th style="text-align:right;">Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Job Type</th><th>Target</th><th>Cadence</th><th>Status</th><th>Next Run</th><th style="text-align:right;">Actions</th></tr></thead>
             <tbody>
               ${scheds.map((s) => {
+                const kind = s.job_kind || 'distill';
                 const hh = String(s.run_at_hour_utc ?? 2).padStart(2, '0');
                 const mm = String(s.run_at_minute ?? 0).padStart(2, '0');
                 const cadenceText = (s.cadence === 'nightly' || s.cadence === 'weekly') ? `${s.cadence} · ${hh}:${mm} UTC` : s.cadence;
                 const nextText = s.enabled && s.cadence !== 'manual' ? fmtRelTime(s.next_run_ms) : '—';
+                const srcObj = s.source_id ? (state.sources || []).find((x) => x.source_id === s.source_id) : null;
+                const targetText = kind === 'ingest'
+                  ? (srcObj ? srcObj.name : (s.source_id || `all sources (${s.bucket})`))
+                  : (kind === 'distill' ? `${s.bucket} (≥${s.min_core_hits}h)` : 'entire store');
                 return `
                   <tr>
-                    <td style="font-weight:600;">${esc(s.name || 'Distill')}</td>
+                    <td style="font-weight:600;">${esc(s.name || 'Schedule')}</td>
+                    <td>${kindBadge(kind)}</td>
+                    <td class="mono muted-2" style="font-size:11.5px;">${esc(targetText)}</td>
                     <td class="mono muted-2">${esc(cadenceText)}</td>
-                    <td class="mono muted">≥${s.min_core_hits}h · shed ≥${s.shed_after_misses}m · vit ${s.min_vitality}</td>
                     <td><span class="badge ${s.enabled ? 'derived' : 'shed'}">${s.enabled ? 'active' : 'paused'}</span></td>
                     <td class="mono muted-2">${esc(nextText)}</td>
                     <td>
@@ -3650,21 +4388,24 @@
               }).join('')}
             </tbody>
           </table>`
-        : '<div class="empty">No schedules configured. Click + New Schedule to create one.</div>';
+        : '<div class="empty">No schedules configured. Click <strong>+ New Schedule</strong> to automate Distill, Source Syncs, Verify, or Compact.</div>';
 
       tbl.querySelectorAll('.sch-play').forEach((b) => {
         b.addEventListener('click', async () => {
           b.disabled = true;
           b.textContent = 'Running…';
+          setRunningJob('Running schedule…');
           try {
             const rec = await api(`/v1/distill/schedules/${encodeURIComponent(b.dataset.id)}/run`, { method: 'POST', body: '{}' });
-            $('ds-status').textContent = `Ran · +${rec.promoted_count} promoted · -${rec.shed_count} shed`;
+            $('ds-status').textContent = rec.summary || `Ran · +${rec.promoted_count || 0} promoted`;
+            showToast(rec.summary || 'Schedule ran');
             await refreshAll();
           } catch (err) {
             $('ds-status').textContent = err.message;
           } finally {
             b.disabled = false;
             b.textContent = 'Play';
+            setRunningJob(null);
           }
         });
       });
@@ -3804,10 +4545,11 @@
 
         ${j.error ? `<div style="padding:10px 12px; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-family:var(--mono); font-size:12px; margin-bottom:12px;">${esc(j.error)}</div>` : ''}
 
-        <div style="display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin-bottom:14px;">
+        <div style="display:grid; grid-template-columns:repeat(${isIngest ? 5 : 4},minmax(0,1fr)); gap:8px; margin-bottom:14px;">
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Scanned' : 'Evaluated'}</div><div class="stat-big" style="font-size:18px;">${j.total_items}</div></div>
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Succeeded' : 'Promoted'}</div><div class="stat-big" style="font-size:18px; color:var(--derived);">${j.succeeded_count}</div></div>
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Unchanged' : 'Shed'}</div><div class="stat-big" style="font-size:18px; color:var(--ink-2);">${j.unchanged_count}</div></div>
+          ${isIngest ? `<div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Deleted</div><div class="stat-big" style="font-size:18px; color:${j.deleted_count ? 'var(--fading)' : 'var(--ink-3)'};">${j.deleted_count || 0}</div></div>` : ''}
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Failed</div><div class="stat-big" style="font-size:18px; color:${j.failed_count ? 'var(--danger)' : 'var(--ink-3)'};">${j.failed_count}</div></div>
         </div>
 
@@ -3818,6 +4560,7 @@
               <button class="${state.jobItemFilter === 'all' ? 'active' : ''}" data-if="all">All</button>
               <button class="${state.jobItemFilter === 'succeeded' ? 'active' : ''}" data-if="succeeded">OK (${items.filter((x) => x.status === 'succeeded').length})</button>
               <button class="${state.jobItemFilter === 'unchanged' ? 'active' : ''}" data-if="unchanged">Unchanged (${items.filter((x) => x.status === 'unchanged').length})</button>
+              ${isIngest ? `<button class="${state.jobItemFilter === 'deleted' ? 'active' : ''}" data-if="deleted">Deleted (${items.filter((x) => x.status === 'deleted').length})</button>` : ''}
               <button class="${state.jobItemFilter === 'failed' ? 'active' : ''}" data-if="failed">Failed (${items.filter((x) => x.status === 'failed').length})</button>
             </div>
           </div>
@@ -3831,13 +4574,15 @@
                   ${shownItems.length ? shownItems.map((it) => {
                     const badge = it.status === 'succeeded' ? '<span class="badge derived">ok</span>'
                       : it.status === 'unchanged' ? '<span class="badge shed">unchanged</span>'
+                      : it.status === 'deleted' ? '<span class="badge fading">deleted</span>'
                       : '<span class="badge danger">failed</span>';
+                    const canOpenChunk = isIngest && (it.status === 'succeeded' || it.status === 'unchanged');
                     return `
-                      <tr style="cursor:default;">
+                      <tr class="${canOpenChunk ? 'job-item-jump' : ''}" data-key="${esc(it.key)}" style="cursor:${canOpenChunk ? 'pointer' : 'default'};">
                         <td>${badge}</td>
                         <td>
-                          <div class="mono" style="font-size:12px; font-weight:600;">${esc(it.key)}</div>
-                          ${it.error ? `<div class="mono" style="font-size:11px; color:var(--danger); margin-top:2px;">${esc(it.error)}</div>` : ''}
+                          <div class="mono" style="font-size:12px; font-weight:600;">${esc(it.key)} ${canOpenChunk ? '<span class="muted" style="font-weight:400;">→</span>' : ''}</div>
+                          ${it.error ? `<div class="mono" style="font-size:11px; color:${it.status === 'deleted' ? 'var(--fading)' : 'var(--danger)'}; margin-top:2px;">${esc(it.error)}</div>` : ''}
                         </td>
                         <td class="mono muted" style="text-align:right;">${it.chunks_created || '—'}</td>
                         <td class="mono muted" style="text-align:right;">${it.byte_len ? fmtBytes(it.byte_len) : '—'}</td>
@@ -3853,6 +4598,14 @@
 
       const diffBtn = host.querySelector('#job-diff-btn');
       if (diffBtn) diffBtn.addEventListener('click', () => { $('modal-detail').classList.remove('open'); openDiffModal(j._legacy_parent_epoch, j._legacy_epoch); });
+      host.querySelectorAll('tr.job-item-jump').forEach((tr) => {
+        tr.addEventListener('click', () => {
+          const k = tr.dataset.key;
+          const chunk = state.chunks.find((x) => x.key === k);
+          if (chunk) loadChunkDetail(chunk.span_id);
+          else showToast(`Document "${k}" is not currently in active bucket "${state.bucket}"`);
+        });
+      });
       const filterBar = host.querySelector('#job-item-filter');
       if (filterBar) {
         filterBar.querySelectorAll('button').forEach((b) => {
@@ -3868,24 +4621,42 @@
       const orig = btnEl.textContent;
       btnEl.disabled = true;
       btnEl.textContent = 'Distilling…';
+      setRunningJob('Distilling…');
       try {
         const rec = await api('/v1/distill/run', {
           method: 'POST',
           body: JSON.stringify({ bucket: state.bucket, retire_unused: true }),
         });
         $('ds-run-status').textContent = `+${rec.promoted_count} promoted · -${rec.shed_count} shed · ${rec.duration_ms}ms`;
+        showToast(`Distill complete: +${rec.promoted_count} promoted, -${rec.shed_count} shed`);
         await refreshAll();
       } catch (err) {
         $('ds-run-status').textContent = err.message;
       } finally {
         btnEl.disabled = false;
         btnEl.textContent = orig;
+        setRunningJob(null);
       }
     }
 
     $('ds-run-btn').addEventListener('click', () => triggerDistillNow($('ds-run-btn')));
     $('ov-distill-btn').addEventListener('click', () => triggerDistillNow($('ov-distill-btn')));
     $('derived-distill-btn').addEventListener('click', () => triggerDistillNow($('derived-distill-btn')));
+    if ($('derived-shed-stale-btn')) {
+      $('derived-shed-stale-btn').addEventListener('click', async () => {
+        const btn = $('derived-shed-stale-btn');
+        btn.disabled = true;
+        try {
+          const rep = await api(`/v1/memories/${encodeURIComponent(state.bucket)}/shed-stale`, { method: 'POST', body: '{}' });
+          showToast(`Shed ${rep.shed_count} stale statement(s)${rep.skipped_locked ? ` (${rep.skipped_locked} locked kept)` : ''}`);
+          await refreshAll();
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
 
     /* ==================== MODALS ==================== */
     document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => $(b.dataset.close).classList.remove('open')));
@@ -3928,11 +4699,65 @@
       }
     }
 
-    $('open-embedder-btn').addEventListener('click', () => {
-      if (state.embedder) $('emb-dim').value = state.embedder.dim || 256;
-      $('emb-status').textContent = '';
-      $('modal-embedder').classList.add('open');
+    // Settings -> AI & API Keys: Distill Extractor
+    if ($('ext-kind')) {
+      $('ext-kind').addEventListener('change', () => {
+        if ($('ext-http-fields')) $('ext-http-fields').style.display = $('ext-kind').value === 'openai_compatible' ? 'block' : 'none';
+      });
+    }
+    document.querySelectorAll('[data-ext-preset]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const p = b.dataset.extPreset;
+        if (p === 'local') {
+          $('ext-kind').value = 'local';
+          $('ext-url').value = '';
+          $('ext-model').value = '';
+          $('ext-key').value = '';
+          $('ext-http-fields').style.display = 'none';
+          return;
+        }
+        $('ext-kind').value = 'openai_compatible';
+        $('ext-http-fields').style.display = 'block';
+        if (p === 'ollama') {
+          $('ext-url').value = 'http://127.0.0.1:11434/v1';
+          $('ext-model').value = 'llama3.2:latest';
+          $('ext-key').value = '';
+        } else if (p === 'openai') {
+          $('ext-url').value = 'https://api.openai.com/v1';
+          $('ext-model').value = 'gpt-4o-mini';
+        } else if (p === 'anthropic') {
+          $('ext-url').value = 'https://api.anthropic.com/v1';
+          $('ext-model').value = 'claude-3-5-haiku-latest';
+        } else if (p === 'gemini') {
+          $('ext-url').value = 'https://generativelanguage.googleapis.com/v1beta/openai';
+          $('ext-model').value = 'gemini-2.0-flash';
+        }
+      });
     });
+    if ($('ext-apply-btn')) {
+      $('ext-apply-btn').addEventListener('click', async () => {
+        $('ext-status').textContent = 'Saving…';
+        try {
+          const kind = $('ext-kind').value;
+          const body = kind === 'local'
+            ? { kind: 'local' }
+            : {
+                kind: 'openai_compatible',
+                base_url: $('ext-url').value.trim(),
+                model: $('ext-model').value.trim(),
+                api_key: $('ext-key').value.trim() || null,
+              };
+          const info = await api('/v1/extractor', { method: 'POST', body: JSON.stringify(body) });
+          $('ext-status').textContent = `Active: ${info.name} ✓`;
+          showToast(`Extractor saved: ${info.name}`);
+          await refreshAll();
+        } catch (err) {
+          $('ext-status').textContent = err.message;
+        }
+      });
+    }
+
+    // Settings -> AI & API Keys: Embedder
     $('emb-tab-local').addEventListener('click', () => {
       state.embMode = 'local';
       $('emb-tab-local').classList.add('active');
@@ -3954,40 +4779,102 @@
           ? { kind: 'local', dim: +$('emb-dim').value || 256 }
           : { kind: 'openai_compatible', base_url: $('emb-url').value.trim(), model: $('emb-model').value.trim(), api_key: $('emb-key').value.trim() || null };
         const info = await api('/v1/embedder', { method: 'POST', body: JSON.stringify({ config, reembed: $('emb-reembed').checked }) });
-        $('emb-status').textContent = `Active: ${info.name} (${info.dim}d)`;
+        $('emb-status').textContent = `Active: ${info.name} (${info.dim}d) ✓`;
+        showToast(`Embedder updated: ${info.name}`);
         await refreshAll();
       } catch (err) {
         $('emb-status').textContent = err.message;
       }
     });
 
-    $('open-verify-btn').addEventListener('click', async () => {
-      $('modal-verify').classList.add('open');
-      $('verify-output').innerHTML = '<div class="empty mono">Verifying blake3…</div>';
+    // Settings -> Maintenance & Backup
+    async function runVerifyAction() {
+      openSettings('maintenance');
+      $('verify-output').innerHTML = 'Verifying blake3…';
+      setRunningJob('Verifying…');
       try {
         const r = await api('/v1/verify', { method: 'POST', body: '{}' });
         $('verify-output').innerHTML = `
-          <div style="margin-bottom:12px;"><span class="badge ${r.ok ? 'derived' : 'fading'}">${r.ok ? 'Verified · 0 errors' : 'Errors found'}</span></div>
-          <div class="mono muted-2" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <div>Segments: ${r.segments_checked}</div>
-            <div>Chunks: ${r.chunks_verified}</div>
-            <div>Manifests: ${r.manifests_verified}</div>
-            <div>Bytes: ${fmtBytes(r.bytes_verified)}</div>
-          </div>
+          <div style="margin-bottom:8px;"><span class="badge ${r.ok ? 'derived' : 'fading'}">${r.ok ? 'Verified · 0 errors' : `${(r.errors || []).length} error(s)`}</span></div>
+          <div>Segments: ${r.segments_checked} · Chunks: ${r.chunks_verified} · Manifests: ${r.manifests_verified} · ${fmtBytes(r.bytes_verified)}</div>
         `;
+        await refreshAll();
       } catch (err) {
-        $('verify-output').innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
+        $('verify-output').innerHTML = `<span style="color:var(--danger);">${esc(err.message)}</span>`;
+      } finally {
+        setRunningJob(null);
       }
-    });
+    }
+    if ($('maint-verify-btn')) $('maint-verify-btn').addEventListener('click', runVerifyAction);
+    if ($('maint-compact-btn')) {
+      $('maint-compact-btn').addEventListener('click', async () => {
+        $('verify-output').innerHTML = 'Analyzing storage pack segments…';
+        setRunningJob('Compacting…');
+        try {
+          const r = await api('/v1/compact', { method: 'POST', body: '{}' });
+          $('verify-output').innerHTML = `
+            <div style="margin-bottom:8px;"><span class="badge core">Compact Analysis</span></div>
+            <div>Segments: ${r.pack_segments} · Live chunks: ${r.live_chunks} · Live: ${fmtBytes(r.live_bytes)} · Total: ${fmtBytes(r.total_pack_bytes)} · Reclaimable: ${fmtBytes(r.reclaimable_bytes)}</div>
+          `;
+          await refreshAll();
+        } catch (err) {
+          $('verify-output').innerHTML = `<span style="color:var(--danger);">${esc(err.message)}</span>`;
+        } finally {
+          setRunningJob(null);
+        }
+      });
+    }
+    if ($('maint-diff-btn')) $('maint-diff-btn').addEventListener('click', () => openDiffModal());
+    if ($('maint-demo-btn')) $('maint-demo-btn').addEventListener('click', () => $('ov-load-demo-btn').click());
+    if ($('maint-export-btn')) {
+      $('maint-export-btn').addEventListener('click', async () => {
+        $('maint-backup-status').textContent = 'Generating .rmx snapshot…';
+        try {
+          const headers = {};
+          if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+          const res = await fetch('/v1/snapshot/export', { headers });
+          if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `ruminex-backup-${new Date().toISOString().slice(0, 10)}.rmx`;
+          a.click();
+          URL.revokeObjectURL(url);
+          $('maint-backup-status').textContent = `Downloaded backup (${fmtBytes(blob.size)}) ✓`;
+          showToast('Downloaded .rmx backup');
+        } catch (err) {
+          $('maint-backup-status').textContent = err.message;
+        }
+      });
+    }
+    if ($('maint-import-file')) {
+      $('maint-import-file').addEventListener('change', async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        $('maint-backup-status').textContent = `Restoring ${f.name}…`;
+        try {
+          const buf = await f.arrayBuffer();
+          const headers = { 'Content-Type': 'application/octet-stream' };
+          if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+          const res = await fetch('/v1/snapshot/import', { method: 'POST', headers, body: buf });
+          if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+          const summary = await res.json();
+          $('maint-backup-status').textContent = `Restored ${summary.objects} docs · ${summary.memories} statements · ${summary.schedules} schedules ✓`;
+          showToast('Backup restored successfully');
+          await refreshAll();
+        } catch (err) {
+          $('maint-backup-status').textContent = err.message;
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
 
-    $('open-token-btn').addEventListener('click', () => {
-      $('token-input').value = state.token;
-      $('modal-token').classList.add('open');
-    });
     $('token-save-btn').addEventListener('click', () => {
       state.token = $('token-input').value.trim();
       localStorage.setItem('ruminex_token', state.token);
-      $('modal-token').classList.remove('open');
+      showToast('Bearer token saved');
       connectEventStream();
       refreshAll();
     });
@@ -4100,10 +4987,18 @@
       renderLiveFeed();
       pulseConcentricRing();
       if (ev.kind === 'recall') importRecentRecallIntoHistory(ev);
-      if (ev.kind === 'distill_start' || ev.kind === 'distill_done') {
+      if (ev.kind === 'distill_start' || ev.kind === 'job_start') {
+        setRunningJob(ev.kind === 'distill_start' ? 'Distilling…' : 'Syncing…');
         appendDistillConsole(ev.summary);
       }
-      if (ev.kind === 'distill_done' || ev.kind === 'ingest' || ev.kind === 'shed' || ev.kind === 'restore' || ev.kind === 'demo_loaded') {
+      if (ev.kind === 'distill_done' || ev.kind === 'job_done') {
+        setRunningJob(null);
+        appendDistillConsole(ev.summary);
+      }
+      if (ev.kind === 'ingest') {
+        setRunningJob(null);
+      }
+      if (ev.kind === 'distill_done' || ev.kind === 'job_done' || ev.kind === 'ingest' || ev.kind === 'shed' || ev.kind === 'restore' || ev.kind === 'demo_loaded') {
         refreshAll();
       }
     }
@@ -4120,7 +5015,7 @@
       const qs = state.token ? `?token=${encodeURIComponent(state.token)}` : '';
       const es = new EventSource(`/v1/events${qs}`);
       state.eventSource = es;
-      const kinds = ['recall', 'ingest', 'delete', 'distill_start', 'distill_done', 'shed', 'restore', 'demo_loaded'];
+      const kinds = ['recall', 'ingest', 'delete', 'distill_start', 'distill_done', 'job_start', 'job_done', 'shed', 'restore', 'demo_loaded'];
       kinds.forEach((k) => {
         es.addEventListener(k, (e) => {
           try { handleIncomingEvent(JSON.parse(e.data)); } catch {}
@@ -4192,18 +5087,21 @@
       const actions = [
         { label: 'Overview · Concentric Memory', hint: 'Tab', run: () => switchTab('overview') },
         { label: 'Search · Blended / Derived / Core', hint: 'Tab', run: () => switchTab('search') },
-        { label: 'Core · Documents & Chunks', hint: 'Tab', run: () => switchTab('core') },
-        { label: 'Derived · Statement Graph', hint: 'Tab', run: () => switchTab('derived') },
+        { label: 'Core · Sources, Documents & Chunks', hint: 'Tab', run: () => switchTab('core') },
+        { label: 'Core · Data Sources & Live Watch', hint: 'Sources', run: () => { state.coreViewMode = 'sources'; $('core-view-mode').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.v === 'sources')); switchTab('core'); } },
+        { label: 'Derived · Statement Graph & Table', hint: 'Tab', run: () => switchTab('derived') },
         { label: 'Jobs · Ingest, Distill & Maintenance', hint: 'Tab', run: () => switchTab('jobs') },
-        { label: 'Ingest Folder / External Storage', hint: 'Action', run: () => openIngestModal() },
-        { label: 'Manage Schedules (Settings)', hint: 'Settings', run: () => openSchedulesModal() },
+        { label: 'Add Data Source (Folder / Files / S3 / GCS)', hint: 'Action', run: () => openIngestModal() },
+        { label: 'Settings · Scheduled Jobs', hint: 'Settings', run: () => openSettings('schedules') },
+        { label: 'Settings · AI & API Keys (Extractor / Embedder)', hint: 'Settings', run: () => openSettings('ai') },
+        { label: 'Settings · Access & SDKs (MCP / Python / TS)', hint: 'Settings', run: () => openSettings('access') },
+        { label: 'Settings · Maintenance & .rmx Backup', hint: 'Settings', run: () => openSettings('maintenance') },
         { label: 'Run Distill Now', hint: 'Action', run: () => { switchTab('jobs'); triggerDistillNow($('ds-run-btn')); } },
         { label: `Switch to ${state.theme === 'dark' ? 'Light' : 'Dark (Fjord Night)'} Theme`, hint: 'Theme', run: () => applyTheme(state.theme === 'dark' ? 'light' : 'dark') },
-        { label: 'Use Ruminex in Code (MCP / Python / curl / TS)', hint: 'Code', run: () => openCodeModal() },
         { label: 'Replay Diff Between Epochs', hint: 'Audit', run: () => openDiffModal() },
         { label: 'Export Derived Graph as SVG', hint: 'Export', run: () => exportGraphSvg() },
         { label: 'Copy Derived Graph as Mermaid', hint: 'Export', run: () => exportGraphMermaid() },
-        { label: 'Verify BLAKE3 CAS Integrity', hint: 'Audit', run: () => $('open-verify-btn').click() },
+        { label: 'Verify BLAKE3 CAS Integrity', hint: 'Audit', run: () => runVerifyAction() },
         { label: 'Load Sample Demo Dataset', hint: 'Demo', run: () => $('ov-load-demo-btn').click() },
       ];
       for (const m of state.memories.slice(0, 20)) {
@@ -4237,10 +5135,9 @@
       }
     });
 
-    // Use-in-Code Modal (</>)
+    // Use-in-Code Snippets (Settings -> Access & SDKs)
     function openCodeModal() {
-      renderCodeSnippet();
-      $('modal-code').classList.add('open');
+      openSettings('access');
     }
     function renderCodeSnippet() {
       const q = ($('search-input').value || 'refund window').trim();
@@ -4381,7 +5278,7 @@ console.log(hits);`,
     })();
 
     // Dry-Run Distill Preview Modal (0 LLM calls)
-    $('ds-preview-btn').addEventListener('click', async () => {
+    async function openDistillPreviewModal() {
       $('modal-preview').classList.add('open');
       $('preview-output').innerHTML = '<div class="empty mono">Calculating hot Core groups &amp; nearest neighbors…</div>';
       try {
@@ -4407,7 +5304,9 @@ console.log(hits);`,
       } catch (err) {
         $('preview-output').innerHTML = `<div class="mono" style="color:var(--danger);">${esc(err.message)}</div>`;
       }
-    });
+    }
+    $('ds-preview-btn').addEventListener('click', openDistillPreviewModal);
+    if ($('derived-preview-btn')) $('derived-preview-btn').addEventListener('click', openDistillPreviewModal);
 
     // Embedder Quick Presets (Ollama nomic-embed-text & OpenAI)
     if ($('emb-preset-ollama')) $('emb-preset-ollama').addEventListener('click', () => {

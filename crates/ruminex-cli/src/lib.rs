@@ -703,6 +703,8 @@ fn execute(cli: Cli) -> Result<(), String> {
                 .ingest_source(ruminex_core::IngestSourceRequest {
                     source_uri,
                     bucket,
+                    source_id: None,
+                    selected_paths: Vec::new(),
                     keep_in_place: !copy,
                     include_globs,
                     exclude_globs,

@@ -40,6 +40,7 @@ const REPLAY_LOGS: TableDefinition<&str, &[u8]> = TableDefinition::new("replay_l
 const DISTILL_RUNS: TableDefinition<&str, &[u8]> = TableDefinition::new("distill_runs");
 const DISTILL_SCHEDULES: TableDefinition<&str, &[u8]> = TableDefinition::new("distill_schedules");
 const JOBS: TableDefinition<&str, &[u8]> = TableDefinition::new("jobs");
+const DATA_SOURCES: TableDefinition<&str, &[u8]> = TableDefinition::new("data_sources");
 
 #[derive(Debug, Clone)]
 pub struct CatalogMeta {
@@ -240,6 +241,20 @@ impl Catalog {
             out.push(k.value().to_string());
         }
         Ok(out)
+    }
+
+    pub fn create_bucket(&self, bucket: &str) -> Result<bool> {
+        let write_txn = self.db.begin_write()?;
+        let existed = {
+            let mut table = write_txn.open_table(BUCKETS)?;
+            let exists = table.get(bucket)?.is_some();
+            if !exists {
+                table.insert(bucket, Utc::now().timestamp_millis())?;
+            }
+            exists
+        };
+        write_txn.commit()?;
+        Ok(!existed)
     }
 
     pub fn get_chunk_location(&self, hash: &[u8; 32]) -> Result<Option<ChunkLocation>> {
@@ -1856,6 +1871,97 @@ impl Catalog {
         out.truncate(limit.max(1));
         Ok(out)
     }
+
+    // -----------------------------------------------------------------------
+    // Persistent Data Sources Registry
+    // -----------------------------------------------------------------------
+
+    pub fn save_data_source(&self, src: &crate::types::DataSourceRecord) -> Result<()> {
+        let bytes = serde_json::to_vec(src)?;
+        let write_txn = self.db.begin_write()?;
+        {
+            let mut buckets = write_txn.open_table(BUCKETS)?;
+            if buckets.get(src.bucket.as_str())?.is_none() {
+                buckets.insert(src.bucket.as_str(), Utc::now().timestamp_millis())?;
+            }
+            let mut table = write_txn.open_table(DATA_SOURCES)?;
+            table.insert(src.source_id.as_str(), bytes.as_slice())?;
+        }
+        write_txn.commit()?;
+        Ok(())
+    }
+
+    pub fn get_data_source(&self, source_id: &str) -> Result<crate::types::DataSourceRecord> {
+        let txn = self.db.begin_read()?;
+        let table = txn.open_table(DATA_SOURCES)?;
+        let raw = table
+            .get(source_id)?
+            .ok_or_else(|| RuminexError::NotFound(format!("data source {source_id}")))?;
+        Ok(serde_json::from_slice(raw.value())?)
+    }
+
+    pub fn list_data_sources(
+        &self,
+        bucket: Option<&str>,
+    ) -> Result<Vec<crate::types::DataSourceRecord>> {
+        let txn = self.db.begin_read()?;
+        let table = txn.open_table(DATA_SOURCES)?;
+        let mut out = Vec::new();
+        for item in table.iter()? {
+            let (_, v) = item?;
+            if let Ok(rec) = serde_json::from_slice::<crate::types::DataSourceRecord>(v.value()) {
+                if let Some(b) = bucket {
+                    if rec.bucket != b {
+                        continue;
+                    }
+                }
+                out.push(rec);
+            }
+        }
+        out.sort_by(|a, b| b.created_at_ms.cmp(&a.created_at_ms));
+        Ok(out)
+    }
+
+    pub fn delete_data_source(&self, source_id: &str) -> Result<bool> {
+        let write_txn = self.db.begin_write()?;
+        let removed = {
+            let mut table = write_txn.open_table(DATA_SOURCES)?;
+            let existed = table.remove(source_id)?.is_some();
+            existed
+        };
+        write_txn.commit()?;
+        Ok(removed)
+    }
+
+    /// Returns `(key, source_uri, span_count)` for every active latest object in `bucket`
+    /// that was ingested under `source_id`.
+    pub fn list_active_objects_for_source(
+        &self,
+        bucket: &str,
+        source_id: &str,
+    ) -> Result<Vec<(String, Option<String>, usize)>> {
+        let txn = self.db.begin_read()?;
+        let latest = txn.open_table(OBJECTS_LATEST)?;
+        let versions = txn.open_table(OBJECT_VERSIONS)?;
+        let start = format!("{bucket}\0");
+        let end = format!("{bucket}\x01");
+        let mut out = Vec::new();
+        for item in latest.range(start.as_str()..end.as_str())? {
+            let (k, vid) = item?;
+            let key_str = k.value().strip_prefix(&start).unwrap_or("");
+            let vkey = version_key(bucket, key_str, vid.value());
+            if let Some(raw) = versions.get(vkey.as_str())? {
+                if let Ok(rec) = serde_json::from_slice::<ObjectVersionRecord>(raw.value()) {
+                    if rec.deleted_epoch.is_none()
+                        && rec.source_id.as_deref() == Some(source_id)
+                    {
+                        out.push((rec.key, rec.source_uri, rec.span_count));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 fn ensure_all_tables(write_txn: &redb::WriteTransaction) -> Result<()> {
@@ -1879,6 +1985,7 @@ fn ensure_all_tables(write_txn: &redb::WriteTransaction) -> Result<()> {
     let _ = write_txn.open_table(DISTILL_RUNS)?;
     let _ = write_txn.open_table(DISTILL_SCHEDULES)?;
     let _ = write_txn.open_table(JOBS)?;
+    let _ = write_txn.open_table(DATA_SOURCES)?;
     Ok(())
 }
 

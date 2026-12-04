@@ -196,6 +196,8 @@ pub struct ObjectVersionRecord {
     pub source_uri: Option<String>,
     #[serde(default)]
     pub storage_mode: StorageMode,
+    #[serde(default)]
+    pub source_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,6 +217,8 @@ pub struct ObjectVersion {
     pub source_uri: Option<String>,
     #[serde(default)]
     pub storage_mode: StorageMode,
+    #[serde(default)]
+    pub source_id: Option<String>,
 }
 
 impl From<&ObjectVersionRecord> for ObjectVersion {
@@ -233,6 +237,7 @@ impl From<&ObjectVersionRecord> for ObjectVersion {
             ingested_epoch: r.ingested_epoch,
             source_uri: r.source_uri.clone(),
             storage_mode: r.storage_mode,
+            source_id: r.source_id.clone(),
         }
     }
 }
@@ -1423,16 +1428,24 @@ fn default_distill_mode() -> String {
     "demand_nn".to_string()
 }
 
+fn default_job_kind_distill() -> JobKind {
+    JobKind::Distill
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DistillSchedule {
     #[serde(default = "default_schedule_id")]
     pub schedule_id: String,
     #[serde(default = "default_schedule_name")]
     pub name: String,
+    #[serde(default = "default_job_kind_distill")]
+    pub job_kind: JobKind,
+    #[serde(default)]
+    pub source_id: Option<String>,
     #[serde(default = "default_distill_enabled")]
     pub enabled: bool,
     #[serde(default = "default_distill_cadence")]
-    pub cadence: String, // "nightly" | "every_6h" | "hourly" | "weekly" | "manual"
+    pub cadence: String, // "every_15m" | "hourly" | "every_6h" | "nightly" | "weekly" | "manual"
     #[serde(default = "default_distill_mode")]
     pub mode: String, // "demand_nn" | "eager_on_ingest" | "session_end"
     #[serde(default = "default_distill_hour")]
@@ -1461,6 +1474,8 @@ impl Default for DistillSchedule {
         let mut s = Self {
             schedule_id: default_schedule_id(),
             name: default_schedule_name(),
+            job_kind: JobKind::Distill,
+            source_id: None,
             enabled: true,
             cadence: "nightly".to_string(),
             mode: default_distill_mode(),
@@ -1486,6 +1501,7 @@ impl DistillSchedule {
         }
         let now = chrono::DateTime::from_timestamp_millis(now_ms).unwrap_or_else(chrono::Utc::now);
         match self.cadence.as_str() {
+            "every_15m" => Some((now + chrono::Duration::minutes(15)).timestamp_millis()),
             "hourly" => Some((now + chrono::Duration::hours(1)).timestamp_millis()),
             "every_6h" => Some((now + chrono::Duration::hours(6)).timestamp_millis()),
             "weekly" => {
@@ -1583,6 +1599,7 @@ pub enum JobStatus {
 pub enum JobItemStatus {
     Succeeded,
     Unchanged,
+    Deleted,
     Failed,
 }
 
@@ -1609,6 +1626,8 @@ pub struct JobRecord {
     #[serde(default)]
     pub source_uri: Option<String>,
     #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
     pub storage_mode: Option<StorageMode>,
     pub started_at_ms: i64,
     #[serde(default)]
@@ -1621,6 +1640,8 @@ pub struct JobRecord {
     pub succeeded_count: usize,
     #[serde(default)]
     pub unchanged_count: usize,
+    #[serde(default)]
+    pub deleted_count: usize,
     #[serde(default)]
     pub failed_count: usize,
     #[serde(default)]
@@ -1638,6 +1659,13 @@ pub struct IngestSourceRequest {
     pub source_uri: String,
     #[serde(default = "default_bucket_name")]
     pub bucket: String,
+    /// Optional registered data source ID (enables delete reconciliation for removed files).
+    #[serde(default)]
+    pub source_id: Option<String>,
+    /// Optional explicit list of local file paths (or relative paths under `source_uri`) for
+    /// multi-file in-place selection without copying files.
+    #[serde(default)]
+    pub selected_paths: Vec<String>,
     /// When true (default), files stay in place on disk/S3/GCS and Ruminex stores `source_uri` + byte offsets.
     /// When false, file bytes are copied into local BLAKE3 CAS pack segments.
     #[serde(default = "default_true_val")]
@@ -1653,6 +1681,91 @@ pub struct IngestSourceRequest {
     /// Optional max file size in bytes (default 10 MB).
     #[serde(default)]
     pub max_file_bytes: Option<u64>,
+}
+
+// ---------------------------------------------------------------------------
+// Persistent Data Sources Registry & Live Watch Configuration
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DataSourceRecord {
+    pub source_id: String,
+    pub name: String,
+    pub bucket: String,
+    pub source_uri: String,
+    pub connector: String,
+    #[serde(default)]
+    pub selected_paths: Vec<String>,
+    #[serde(default = "default_true_val")]
+    pub keep_in_place: bool,
+    #[serde(default)]
+    pub watch_enabled: bool,
+    #[serde(default)]
+    pub include_globs: Vec<String>,
+    #[serde(default)]
+    pub exclude_globs: Vec<String>,
+    #[serde(default)]
+    pub metadata: Metadata,
+    pub created_at_ms: i64,
+    #[serde(default)]
+    pub last_sync_at_ms: Option<i64>,
+    #[serde(default)]
+    pub last_job_id: Option<String>,
+    #[serde(default)]
+    pub last_status: Option<JobStatus>,
+    #[serde(default)]
+    pub last_summary: Option<String>,
+    #[serde(default)]
+    pub doc_count: usize,
+    #[serde(default)]
+    pub chunk_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateDataSourceRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default = "default_bucket_name")]
+    pub bucket: String,
+    pub source_uri: String,
+    #[serde(default)]
+    pub selected_paths: Vec<String>,
+    #[serde(default = "default_true_val")]
+    pub keep_in_place: bool,
+    #[serde(default)]
+    pub watch_enabled: bool,
+    #[serde(default)]
+    pub include_globs: Vec<String>,
+    #[serde(default)]
+    pub exclude_globs: Vec<String>,
+    #[serde(default)]
+    pub metadata: Metadata,
+    #[serde(default = "default_true_val")]
+    pub sync_now: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateDataSourceRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub watch_enabled: Option<bool>,
+    #[serde(default)]
+    pub keep_in_place: Option<bool>,
+    #[serde(default)]
+    pub include_globs: Option<Vec<String>>,
+    #[serde(default)]
+    pub exclude_globs: Option<Vec<String>>,
+    #[serde(default)]
+    pub selected_paths: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShedStaleReport {
+    pub bucket: String,
+    pub shed_count: usize,
+    pub skipped_locked: usize,
+    pub shed_memory_ids: Vec<String>,
 }
 
 fn default_bucket_name() -> String {
