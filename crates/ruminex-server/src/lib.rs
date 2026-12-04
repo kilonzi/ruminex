@@ -1,3 +1,5 @@
+pub mod mcp;
+pub mod openapi;
 pub mod proxy;
 
 use std::collections::VecDeque;
@@ -571,6 +573,7 @@ pub fn build_router(state: AppState) -> Router {
     let api_routes = Router::new()
         .route("/stats", get(handle_stats))
         .route("/embedder", get(handle_get_embedder).post(handle_set_embedder))
+        .route("/embedder/discover", get(handle_discover_embedder))
         .route("/buckets", get(handle_buckets).post(handle_create_bucket))
         .route("/fs/browse", get(handle_fs_browse))
         .route("/sources", get(handle_list_sources).post(handle_create_source))
@@ -657,12 +660,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/demo/seed", post(handle_demo_seed))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
+    let mcp_routes = Router::new()
+        .route("/mcp", get(mcp::handle_mcp_info).post(mcp::handle_mcp_post))
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+
     Router::new()
         .route("/", get(handle_ui))
         .route("/ui", get(handle_ui))
         .route("/docs", get(handle_ui))
+        .route("/openapi.json", get(handle_openapi))
         .route("/health", get(handle_health))
         .route("/metrics", get(handle_metrics))
+        .merge(mcp_routes)
         .nest("/v1", api_routes)
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -716,15 +725,26 @@ pub fn run_server_blocking(
             eprintln!("  Web UI       disabled (--ui false)");
         }
         eprintln!("  HTTP API     http://{local_addr}/v1");
+        eprintln!("  OpenAPI      http://{local_addr}/openapi.json");
+        eprintln!("  MCP (HTTP)   http://{local_addr}/mcp");
         eprintln!("  Events SSE   http://{local_addr}/v1/events");
         eprintln!("  Health       http://{local_addr}/health");
-        eprintln!("  MCP (stdio)  {mcp_hint}");
+        eprintln!("  MCP (stdio)  {mcp_hint}  (or --url http://{local_addr}/mcp)");
         if let Some(ref p) = config.store_path {
             eprintln!("  Store        {}", p.display());
         }
         eprintln!("  Auth         {auth_mode}");
         eprintln!("  FS Browse    {fs_mode}");
         eprintln!("  Workers      {}", config.workers);
+        // Non-blocking quick check for local Ollama semantic embeddings
+        if store.embedder_info().name.starts_with("local") {
+            let discovered = probe_local_ollama();
+            if discovered.ollama_running {
+                if let Some(ref emb_model) = discovered.recommended_embedder {
+                    eprintln!("  Tip          Ollama detected ({emb_model}) — upgrade semantic search in Settings → AI & Keys");
+                }
+            }
+        }
         eprintln!();
         let state = AppState::with_fs_policy(
             store,
@@ -840,6 +860,91 @@ async fn handle_health(State(state): State<AppState>) -> Response {
         })
         .into_response(),
         Ok(Err(e)) => map_core_err(e),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
+}
+
+async fn handle_openapi() -> Response {
+    Json(openapi::openapi_spec()).into_response()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LocalAiDiscovery {
+    pub ollama_running: bool,
+    pub ollama_base_url: String,
+    pub embedding_models: Vec<String>,
+    pub chat_models: Vec<String>,
+    pub recommended_embedder: Option<String>,
+    pub recommended_chat_model: Option<String>,
+}
+
+pub fn probe_local_ollama() -> LocalAiDiscovery {
+    let base = std::env::var("OLLAMA_HOST")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
+    let base_url = if base.starts_with("http://") || base.starts_with("https://") {
+        base
+    } else {
+        format!("http://{base}")
+    };
+    let tags_url = format!("{base_url}/api/tags");
+    let mut embedding_models = Vec::new();
+    let mut chat_models = Vec::new();
+    let mut ollama_running = false;
+
+    if let Ok(resp) = ureq::get(&tags_url)
+        .timeout(std::time::Duration::from_millis(350))
+        .call()
+    {
+        if let Ok(val) = resp.into_json::<serde_json::Value>() {
+            ollama_running = true;
+            if let Some(arr) = val.get("models").and_then(|v| v.as_array()) {
+                for m in arr {
+                    let Some(name) = m.get("name").and_then(|v| v.as_str()) else {
+                        continue;
+                    };
+                    let lc = name.to_ascii_lowercase();
+                    let is_embed = lc.contains("embed")
+                        || lc.contains("minilm")
+                        || lc.contains("bge-")
+                        || lc.contains("e5-")
+                        || lc.contains("gte-");
+                    if is_embed {
+                        embedding_models.push(name.to_string());
+                    } else {
+                        chat_models.push(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let recommended_embedder = embedding_models
+        .iter()
+        .find(|m| m.to_ascii_lowercase().contains("nomic-embed"))
+        .or_else(|| embedding_models.first())
+        .cloned();
+    let recommended_chat_model = chat_models
+        .iter()
+        .find(|m| m.to_ascii_lowercase().contains("llama3") || m.to_ascii_lowercase().contains("qwen"))
+        .or_else(|| chat_models.first())
+        .cloned();
+
+    LocalAiDiscovery {
+        ollama_running,
+        ollama_base_url: format!("{base_url}/v1"),
+        embedding_models,
+        chat_models,
+        recommended_embedder,
+        recommended_chat_model,
+    }
+}
+
+async fn handle_discover_embedder() -> Response {
+    match tokio::task::spawn_blocking(probe_local_ollama).await {
+        Ok(report) => Json(report).into_response(),
         Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
     }
 }

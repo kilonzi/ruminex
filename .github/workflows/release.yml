@@ -59,6 +59,8 @@ jobs:
             manylinux: auto
           - os: macos-latest
             manylinux: ""
+          - os: windows-latest
+            manylinux: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

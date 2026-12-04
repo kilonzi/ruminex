@@ -1400,6 +1400,68 @@
     .doc-pager-btn.next { text-align: right; align-items: flex-end; }
     .doc-pager-dir { font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
     .doc-pager-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    .doc-playground {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--canvas);
+      padding: 14px 16px;
+      margin: 14px 0 20px;
+    }
+    .doc-pg-presets {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .doc-pg-bar {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .doc-pg-body {
+      width: 100%;
+      min-height: 92px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      resize: vertical;
+      margin-bottom: 10px;
+      box-sizing: border-box;
+    }
+    .doc-pg-out {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #0F172A;
+      color: #E2E8F0;
+      font-family: var(--mono);
+      font-size: 11.8px;
+      line-height: 1.55;
+      max-height: 280px;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .ollama-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      border: 1px solid rgba(5, 150, 105, 0.3);
+      background: var(--derived-soft);
+      margin-bottom: 14px;
+    }
+    .ollama-banner.visible { display: flex; }
     @media (max-width: 900px) {
       .docs-layout { grid-template-columns: 1fr; }
       .docs-sidebar { position: static; max-height: none; }
@@ -2141,6 +2203,13 @@
 
           <!-- Settings Section 2: AI & API Keys (Extractor + Embedder) -->
           <div class="settings-pane" id="settings-sec-ai">
+            <div class="ollama-banner" id="ollama-discover-banner">
+              <div>
+                <div style="font-size:13.5px; font-weight:700; color:var(--derived);">Local Ollama Detected</div>
+                <div class="muted-2" id="ollama-discover-summary" style="font-size:12.5px;"></div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;" id="ollama-discover-actions"></div>
+            </div>
             <div class="settings-grid-2">
               <div class="card">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
@@ -2547,6 +2616,27 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: Auth Bearer Token Gate (401) ==================== -->
+  <div class="modal-bg" id="modal-auth">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Authentication Required</h3>
+        <button class="pill" data-close="modal-auth">Close</button>
+      </div>
+      <p class="muted-2" style="font-size:13px; margin:0 0 12px;">
+        This Ruminex server requires a Bearer token (<code>--token</code> or <code>RUMINEX_API_KEYS</code>). Enter your token below to authenticate this browser session.
+      </p>
+      <div class="field" style="margin-bottom:12px;">
+        <label>Bearer Token</label>
+        <input id="auth-gate-input" type="password" placeholder="Paste server token…" autocomplete="off" />
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span class="mono muted" id="auth-gate-status" style="font-size:11.5px;"></span>
+        <button class="pill primary" id="auth-gate-submit">Unlock Session</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-host" class="toast-host" aria-live="polite"></div>
 
   <script>
@@ -2574,6 +2664,7 @@
       settingsSection: 'schedules',
       docSection: 'quickstart',
       docsFilter: '',
+      ollamaDiscovery: null,
       selectedJobId: null,
       jobsFilter: 'all',
       jobItemFilter: 'all',
@@ -2727,10 +2818,22 @@
       return `in ${h}h ${m}m`;
     }
 
+    function openAuthGate(reason = 'Server returned 401 Unauthorized') {
+      const m = $('modal-auth');
+      if (!m || m.classList.contains('open')) return;
+      if ($('auth-gate-input')) $('auth-gate-input').value = state.token || '';
+      if ($('auth-gate-status')) $('auth-gate-status').textContent = reason;
+      m.classList.add('open');
+      setTimeout(() => { if ($('auth-gate-input')) $('auth-gate-input').focus(); }, 40);
+    }
+
     async function api(path, opts = {}) {
       const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
       if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
       const res = await fetch(path, { ...opts, headers });
+      if (res.status === 401) {
+        openAuthGate('Invalid or missing Bearer token (401)');
+      }
       if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
       return res.json();
     }
@@ -6090,8 +6193,8 @@ console.log(hits);`,
               { label: 'Azure Blob Storage', code: `export AZURE_STORAGE_ACCOUNT_NAME=myaccount\nexport AZURE_STORAGE_ACCOUNT_KEY=...\n\nruminex ingest-folder az://docs-container/specs/ --bucket ${bucket}` },
             ])}
             <p>In the Web UI, open <strong>+ Add Source → Cloud</strong>, pick a provider pill (<code>s3://</code>, <code>gs://</code>, or <code>az://</code>), enter your URI, and optionally attach a <strong>Source Sync</strong> schedule in Settings to keep cloud buckets fresh on a cadence.</p>
-            <div class="doc-callout">
-              <strong>Build Feature Note:</strong> Cloud storage backends use Rust's <code>object_store</code> crate behind optional Cargo features (<code>s3</code>, <code>gcs</code>, <code>azure</code>, or <code>cloud-storage</code>). Build with <code>cargo build --release --features cloud-storage</code> when compiling custom binaries with cloud support.
+            <div class="doc-callout tip">
+              <strong>Bundled Out of the Box:</strong> Pure-Rust <code>s3://</code>, <code>gs://</code>, and <code>az://</code> connectors (using <code>rustls</code>) are enabled by default in all official PyPI wheels, Docker images, and release binaries.
             </div>
           `,
         },
@@ -6208,13 +6311,42 @@ console.log(hits);`,
           id: 'rest-api',
           group: 'Libraries & API',
           title: 'HTTP REST & SSE API Reference',
-          keywords: 'api rest endpoints http v1 recall sources jobs distill events sse',
-          lead: `Full HTTP/JSON interface served at ${origin}/v1 with CORS enabled and optional Bearer authentication.`,
+          keywords: 'api rest endpoints http v1 recall sources jobs distill events sse openapi playground try it',
+          lead: `Full HTTP/JSON interface served at ${origin}/v1 with CORS enabled, OpenAPI 3.1 schema, and optional Bearer authentication.`,
+          actions: [
+            { label: 'View /openapi.json', run: () => window.open('/openapi.json', '_blank') },
+          ],
           body: () => `
+            <h3>Interactive API &amp; MCP Playground</h3>
+            <p>Test any live endpoint directly against <code>${esc(origin)}</code> without leaving the docs.</p>
+            <div class="doc-playground" id="doc-playground">
+              <div class="doc-pg-presets">
+                <button class="pill" data-pg-preset="health">GET /health</button>
+                <button class="pill" data-pg-preset="stats">GET /v1/stats</button>
+                <button class="pill" data-pg-preset="recall">POST /v1/recall</button>
+                <button class="pill" data-pg-preset="sources">GET /v1/sources</button>
+                <button class="pill" data-pg-preset="preview">POST /v1/distill/preview</button>
+                <button class="pill" data-pg-preset="mcp">POST /mcp (tools/list)</button>
+              </div>
+              <div class="doc-pg-bar">
+                <select id="doc-pg-method" style="width:94px;">
+                  <option value="GET">GET</option>
+                  <option value="POST" selected>POST</option>
+                </select>
+                <input id="doc-pg-path" type="text" value="/v1/recall" style="flex:1; min-width:200px; font-family:var(--mono); font-size:12px;" />
+                <button class="pill primary" id="doc-pg-send">Send Request</button>
+                <span class="mono muted" id="doc-pg-meta" style="font-size:11.5px;"></span>
+              </div>
+              <textarea class="doc-pg-body" id="doc-pg-body">${esc(JSON.stringify({ bucket, query: 'refund policy window', tier_policy: 'blended', top_k: 5, hydrate_evidence: true }, null, 2))}</textarea>
+              <pre class="doc-pg-out" id="doc-pg-out">Click "Send Request" to inspect the live JSON response…</pre>
+            </div>
+
             <h3>Core Endpoints</h3>
             <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/health</code><span class="muted-2">Server status, store ID, epoch, embedder, and version.</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/openapi.json</code><span class="muted-2">Machine-readable OpenAPI 3.1 specification for SDK codegen &amp; Postman/Insomnia.</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/mcp</code><span class="muted-2">Streamable HTTP MCP JSON-RPC 2.0 endpoint (shares server writer actor — zero lock contention).</span></div>
             <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/stats</code><span class="muted-2">Store counts, recall hits, CAS pack bytes, and catalog size.</span></div>
-            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/recall</code><span class="muted-2">Hybrid BM25 + vector + graph recall (<code>blended</code>, <code>derived_then_ingested</code>, <code>derived_only</code>, <code>ingested_only</code>).</span></div>
+            <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/recall</code><span class="muted-2">Hybrid BM25 + vector + graph search (<code>blended</code>, <code>derived_then_ingested</code>, <code>derived_only</code>, <code>ingested_only</code>).</span></div>
             <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/objects</code><span class="muted-2">Upload a single document (UTF-8 or base64 binary like PDF/DOCX/image).</span></div>
             <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/objects/{bucket}/{key}</code><span class="muted-2">Fetch raw bytes or <code>?extracted=true</code> text, with <code>X-Ruminex-Drift</code> header.</span></div>
             <div class="doc-endpoint"><span class="http-pill DELETE">DELETE</span><code>/v1/objects/{bucket}/{key}</code><span class="muted-2">Remove object from active recall and mark dependent Derived statements stale.</span></div>
@@ -6227,10 +6359,11 @@ console.log(hits);`,
             <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/distill/preview</code><span class="muted-2">Dry-run hot chunk grouping &amp; token estimate (0 LLM calls).</span></div>
             <div class="doc-endpoint"><span class="http-pill POST">POST</span><code>/v1/distill/run</code><span class="muted-2">Run a Distill pass on a bucket.</span></div>
             <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/distill/schedules</code><span class="muted-2">List / create / update / run unified schedules (<code>distill</code>, <code>ingest</code>, <code>verify</code>, <code>compact</code>).</span></div>
+            <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/embedder/discover</code><span class="muted-2">Auto-detect local Ollama semantic embedding &amp; chat models.</span></div>
             <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/events</code><span class="muted-2">Server-Sent Events (SSE) stream of live recall, ingest, and job log events.</span></div>
             <div class="doc-endpoint"><span class="http-pill GET">GET</span><code>/v1/snapshot/export</code><span class="muted-2">Download a portable single-file <code>.rmx</code> backup (restore via <code>POST /v1/snapshot/import</code>).</span></div>
 
-            <h3>Example: Recall Request</h3>
+            <h3>Example: Search Request</h3>
             ${docCodeBlock('curl', `curl -s ${origin}/v1/recall \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "bucket": "${bucket}",\n    "query": "How do retries work?",\n    "tier_policy": "blended",\n    "top_k": 8,\n    "hydrate_evidence": true\n  }'`)}
           `,
         },
@@ -6238,16 +6371,32 @@ console.log(hits);`,
           id: 'mcp',
           group: 'Agent Integrations',
           title: 'MCP (Claude, Cursor, Windsurf)',
-          keywords: 'mcp model context protocol claude desktop cursor windsurf agent tools stdio',
-          lead: 'Give Claude Desktop, Cursor, Windsurf, or any MCP client native persistent memory over stdio in 30 seconds.',
+          keywords: 'mcp model context protocol claude desktop cursor windsurf agent tools stdio http streamable',
+          lead: 'Connect Claude Desktop, Cursor, Windsurf, or remote agents via Streamable HTTP (/mcp) or stdio — with zero database lock contention.',
           actions: [
+            { label: 'Try /mcp in Playground', primary: true, run: () => { state.docSection = 'rest-api'; renderDocs(); setTimeout(() => { const b = document.querySelector('[data-pg-preset="mcp"]'); if (b) b.click(); }, 40); } },
             { label: 'Copy MCP Config in Settings', run: () => openSettings('access') },
           ],
           body: () => `
-            <h3>Add Ruminex to your MCP client</h3>
-            <p>Paste this block into <code>claude_desktop_config.json</code> or Cursor's <code>.cursor/mcp.json</code>. Use an absolute path for <code>--path</code> so every IDE workspace shares the exact same store (or omit <code>--path</code> to use <code>$RUMINEX_STORE_PATH</code>).</p>
+            <h3>Option A: Streamable HTTP MCP (Recommended alongside Web UI)</h3>
+            <p>When <code>ruminex serve</code> is running, connect any HTTP-capable MCP client directly to <code>${esc(origin)}/mcp</code> — or bridge stdio clients with <code>--url</code> so multiple agents and the Web UI share the exact same live store concurrently.</p>
             ${docCodeBlock([
-              { label: 'Claude Desktop / Cursor JSON', code: JSON.stringify({
+              { label: 'Streamable HTTP (Cursor / Remote)', code: JSON.stringify({
+                mcpServers: {
+                  ruminex: {
+                    url: `${origin}/mcp?bucket=${bucket}`,
+                  },
+                },
+              }, null, 2) },
+              { label: 'Stdio Bridge (Claude Desktop)', code: JSON.stringify({
+                mcpServers: {
+                  ruminex: {
+                    command: 'ruminex',
+                    args: ['mcp', '--url', `${origin}/mcp`, '--bucket', bucket],
+                  },
+                },
+              }, null, 2) },
+              { label: 'Standalone Stdio (No Server)', code: JSON.stringify({
                 mcpServers: {
                   ruminex: {
                     command: 'ruminex',
@@ -6255,8 +6404,11 @@ console.log(hits);`,
                   },
                 },
               }, null, 2) },
-              { label: 'Test Locally', code: `# Run the stdio MCP server directly\nruminex mcp --bucket ${bucket}` },
+              { label: 'curl (Verify /mcp)', code: `curl -s ${origin}/mcp \\\n  -H "Content-Type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'` },
             ])}
+            <div class="doc-callout tip">
+              <strong>Automatic Lock-Free Fallback:</strong> Even if you run plain <code>ruminex mcp</code> while <code>ruminex serve</code> is running on localhost, Ruminex automatically bridges stdio to <code>http://127.0.0.1:7420/mcp</code> instead of failing with a database lock error.
+            </div>
             <h3>Exposed MCP Tools</h3>
             <div class="doc-table-wrap">
               <table class="doc-table">
@@ -6459,6 +6611,173 @@ console.log(hits);`,
           } catch {}
         });
       });
+
+      // Bind interactive API & MCP Playground (when rendered on rest-api section)
+      const pgSend = $('doc-pg-send');
+      if (pgSend) {
+        const b = state.bucket || 'default';
+        const presets = {
+          health: { method: 'GET', path: '/health', body: '' },
+          stats: { method: 'GET', path: '/v1/stats', body: '' },
+          recall: { method: 'POST', path: '/v1/recall', body: JSON.stringify({ bucket: b, query: 'refund policy window', tier_policy: 'blended', top_k: 5, hydrate_evidence: true }, null, 2) },
+          sources: { method: 'GET', path: '/v1/sources', body: '' },
+          preview: { method: 'POST', path: '/v1/distill/preview', body: JSON.stringify({ bucket: b }, null, 2) },
+          mcp: { method: 'POST', path: '/mcp', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }, null, 2) },
+        };
+        const syncBodyVis = () => {
+          if ($('doc-pg-body')) $('doc-pg-body').style.display = $('doc-pg-method').value === 'GET' ? 'none' : 'block';
+        };
+        $('doc-pg-method').addEventListener('change', syncBodyVis);
+        syncBodyVis();
+
+        host.querySelectorAll('[data-pg-preset]').forEach((pb) => {
+          pb.addEventListener('click', () => {
+            const p = presets[pb.dataset.pgPreset];
+            if (!p) return;
+            $('doc-pg-method').value = p.method;
+            $('doc-pg-path').value = p.path;
+            $('doc-pg-body').value = p.body;
+            syncBodyVis();
+            pgSend.click();
+          });
+        });
+
+        pgSend.addEventListener('click', async () => {
+          const method = $('doc-pg-method').value;
+          const path = $('doc-pg-path').value.trim() || '/health';
+          const out = $('doc-pg-out');
+          const meta = $('doc-pg-meta');
+          pgSend.disabled = true;
+          meta.textContent = 'Sending…';
+          const t0 = performance.now();
+          try {
+            const headers = {};
+            if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+            const fetchOpts = { method, headers };
+            if (method !== 'GET') {
+              headers['Content-Type'] = 'application/json';
+              fetchOpts.body = $('doc-pg-body').value || '{}';
+            }
+            const res = await fetch(path, fetchOpts);
+            const ms = Math.round(performance.now() - t0);
+            const txt = await res.text();
+            meta.textContent = `${res.status} ${res.statusText} · ${ms} ms`;
+            meta.style.color = res.ok ? 'var(--derived)' : 'var(--danger)';
+            try {
+              out.textContent = JSON.stringify(JSON.parse(txt), null, 2);
+            } catch {
+              out.textContent = txt || '(empty response)';
+            }
+          } catch (err) {
+            meta.textContent = 'Network Error';
+            meta.style.color = 'var(--danger)';
+            out.textContent = String(err.message || err);
+          } finally {
+            pgSend.disabled = false;
+          }
+        });
+      }
+    }
+
+    if ($('auth-gate-submit')) {
+      $('auth-gate-submit').addEventListener('click', async () => {
+        const tok = ($('auth-gate-input').value || '').trim();
+        state.token = tok;
+        localStorage.setItem('ruminex_token', tok);
+        if ($('token-input')) $('token-input').value = tok;
+        $('auth-gate-status').textContent = 'Verifying…';
+        try {
+          await api('/v1/stats');
+          $('modal-auth').classList.remove('open');
+          showToast('Authenticated session unlocked');
+          connectEventStream();
+          await refreshAll();
+        } catch (err) {
+          $('auth-gate-status').textContent = 'Token rejected — check server --token';
+        }
+      });
+    }
+
+    function renderOllamaDiscoveryBanner() {
+      const banner = $('ollama-discover-banner');
+      const d = state.ollamaDiscovery;
+      if (!banner || !d || !d.ollama_running) return;
+      const embName = (state.embedder && state.embedder.name) || 'local';
+      const extName = (state.extractor && state.extractor.name) || 'local';
+      const canUpgradeEmb = Boolean(d.recommended_embedder) && embName.startsWith('local');
+      const canUpgradeExt = Boolean(d.recommended_chat_model) && extName.startsWith('local');
+      if (!canUpgradeEmb && !canUpgradeExt) {
+        banner.classList.remove('visible');
+        return;
+      }
+      const parts = [];
+      if (canUpgradeEmb) parts.push(`Embedding model: ${d.recommended_embedder}`);
+      if (canUpgradeExt) parts.push(`Chat/Distill model: ${d.recommended_chat_model}`);
+      $('ollama-discover-summary').textContent = `${parts.join(' · ')} at ${d.ollama_base_url}`;
+      const actHost = $('ollama-discover-actions');
+      actHost.innerHTML = '';
+      if (canUpgradeEmb) {
+        const btn = document.createElement('button');
+        btn.className = 'pill primary';
+        btn.textContent = `Enable Semantic Embeddings (${d.recommended_embedder})`;
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          btn.textContent = 'Re-embedding…';
+          try {
+            await api('/v1/embedder', {
+              method: 'POST',
+              body: JSON.stringify({
+                kind: 'openai_compatible',
+                base_url: d.ollama_base_url,
+                model: d.recommended_embedder,
+                reembed: true,
+              }),
+            });
+            showToast(`Semantic embeddings enabled (${d.recommended_embedder})`);
+            await refreshAll();
+            renderOllamaDiscoveryBanner();
+          } catch (err) {
+            showToast(err.message);
+            btn.disabled = false;
+            btn.textContent = `Enable Semantic Embeddings (${d.recommended_embedder})`;
+          }
+        });
+        actHost.appendChild(btn);
+      }
+      if (canUpgradeExt) {
+        const btn = document.createElement('button');
+        btn.className = 'pill';
+        btn.textContent = `Use ${d.recommended_chat_model} for Distill`;
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            await api('/v1/extractor', {
+              method: 'POST',
+              body: JSON.stringify({
+                kind: 'openai_compatible',
+                base_url: d.ollama_base_url,
+                model: d.recommended_chat_model,
+              }),
+            });
+            showToast(`Distill extractor set to ${d.recommended_chat_model}`);
+            await refreshAll();
+            renderOllamaDiscoveryBanner();
+          } catch (err) {
+            showToast(err.message);
+            btn.disabled = false;
+          }
+        });
+        actHost.appendChild(btn);
+      }
+      banner.classList.add('visible');
+    }
+
+    async function discoverLocalOllama() {
+      try {
+        const d = await api('/v1/embedder/discover');
+        state.ollamaDiscovery = d;
+        renderOllamaDiscoveryBanner();
+      } catch {}
     }
 
     if ($('docs-filter-input')) {
@@ -6471,7 +6790,7 @@ console.log(hits);`,
     applyTheme(state.theme);
     renderRecentSearches();
     connectEventStream();
-    refreshAll();
+    refreshAll().then(() => discoverLocalOllama());
     if (window.location.pathname === '/docs' || window.location.hash.startsWith('#docs')) {
       const hashSec = window.location.hash.replace(/^#(?:docs\/?)?/, '').trim();
       if (hashSec) state.docSection = hashSec;

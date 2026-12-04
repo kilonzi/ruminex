@@ -150,11 +150,18 @@ enum Commands {
         disable_fs_browse: bool,
     },
     /// Run a native Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio
+    /// (automatically bridges to a running `ruminex serve` HTTP `/mcp` endpoint if `--url` is given or the local store is locked)
     Mcp {
         #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
         #[arg(long, default_value = "default")]
         bucket: String,
+        /// Optional Streamable HTTP MCP server URL (e.g. http://127.0.0.1:7420/mcp)
+        #[arg(long)]
+        url: Option<String>,
+        /// Optional Bearer token when bridging to an authenticated HTTP server
+        #[arg(long)]
+        token: Option<String>,
     },
     /// Run a drop-in OpenAI-compatible local memory proxy that auto-injects Ruminex memory
     Proxy {
@@ -551,7 +558,8 @@ fn execute(cli: Cli) -> Result<(), String> {
                 println!("  2. Endpoints (once `ruminex serve` is running):");
                 println!("     Web UI       http://127.0.0.1:7420");
                 println!("     Docs         http://127.0.0.1:7420/docs");
-                println!("     HTTP API     http://127.0.0.1:7420/v1");
+                println!("     HTTP API     http://127.0.0.1:7420/v1  (OpenAPI: /openapi.json)");
+                println!("     MCP (HTTP)   http://127.0.0.1:7420/mcp");
                 println!("     Events SSE   http://127.0.0.1:7420/v1/events");
                 println!("     Health       http://127.0.0.1:7420/health");
                 println!();
@@ -730,9 +738,39 @@ fn execute(cli: Cli) -> Result<(), String> {
                 },
             )
         }
-        Commands::Mcp { path, bucket } => {
-            let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
-            mcp::run_mcp_stdio(&store, &bucket)
+        Commands::Mcp {
+            path,
+            bucket,
+            url,
+            token,
+        } => {
+            if let Some(raw_url) = url {
+                let target = if raw_url.contains("/mcp") {
+                    raw_url
+                } else {
+                    format!("{}/mcp?bucket={}", raw_url.trim_end_matches('/'), bucket)
+                };
+                return mcp::run_mcp_http_bridge(&target, token.as_deref());
+            }
+            match MemoryStore::open_or_create(&path) {
+                Ok(store) => mcp::run_mcp_stdio(&store, &bucket),
+                Err(open_err) => {
+                    // If `ruminex serve` already holds the redb write lock on localhost:7420,
+                    // transparently bridge stdio MCP to its Streamable HTTP `/mcp` endpoint!
+                    let probe = ureq::get("http://127.0.0.1:7420/health")
+                        .timeout(std::time::Duration::from_millis(400))
+                        .call();
+                    if probe.is_ok() {
+                        let target = format!("http://127.0.0.1:7420/mcp?bucket={bucket}");
+                        eprintln!(
+                            "ruminex mcp: local store is active in `ruminex serve`; bridging stdio to {target}"
+                        );
+                        mcp::run_mcp_http_bridge(&target, token.as_deref())
+                    } else {
+                        Err(open_err.to_string())
+                    }
+                }
+            }
         }
         Commands::Proxy {
             path,

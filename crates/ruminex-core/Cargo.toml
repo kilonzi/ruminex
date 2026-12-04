@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = []
+default = ["cloud"]
 s3 = ["dep:object_store", "object_store/aws", "dep:tokio", "dep:futures"]
 gcs = ["dep:object_store", "object_store/gcp", "dep:tokio", "dep:futures"]
 azure = ["dep:object_store", "object_store/azure", "dep:tokio", "dep:futures"]

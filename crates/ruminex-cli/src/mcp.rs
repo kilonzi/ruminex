@@ -5,6 +5,69 @@ use serde_json::{json, Value};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 
+/// Runs a thin MCP JSON-RPC 2.0 stdio bridge forwarding each line to a running
+/// `ruminex serve` Streamable HTTP `/mcp` endpoint (avoids `redb` file lock contention).
+pub fn run_mcp_http_bridge(url: &str, token: Option<&str>) -> Result<(), String> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut out = io::BufWriter::new(stdout.lock());
+
+    for line_res in stdin.lock().lines() {
+        let line = line_res.map_err(|e| format!("stdin read error: {e}"))?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let msg: Value = match serde_json::from_str(trimmed) {
+            Ok(v) => v,
+            Err(e) => {
+                let err_resp = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": format!("Parse error: {e}") }
+                });
+                let _ = writeln!(out, "{err_resp}");
+                let _ = out.flush();
+                continue;
+            }
+        };
+
+        let mut req = ureq::post(url)
+            .set("Content-Type", "application/json")
+            .timeout(std::time::Duration::from_secs(60));
+        if let Some(tok) = token {
+            req = req.set("Authorization", &format!("Bearer {tok}"));
+        }
+
+        match req.send_json(msg.clone()) {
+            Ok(resp) => {
+                if resp.status() == 202 {
+                    continue; // notification accepted
+                }
+                if let Ok(body) = resp.into_string() {
+                    let t = body.trim();
+                    if !t.is_empty() {
+                        writeln!(out, "{t}").map_err(|e| format!("stdout write error: {e}"))?;
+                        out.flush().map_err(|e| format!("stdout flush error: {e}"))?;
+                    }
+                }
+            }
+            Err(err) => {
+                if let Some(id) = msg.get("id").cloned().filter(|v| !v.is_null()) {
+                    let err_resp = json!({
+                        "jsonrpc": "2.0",
+                        "id": id,
+                        "error": { "code": -32000, "message": format!("HTTP MCP bridge error ({url}): {err}") }
+                    });
+                    writeln!(out, "{err_resp}").map_err(|e| format!("stdout write error: {e}"))?;
+                    out.flush().map_err(|e| format!("stdout flush error: {e}"))?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Runs a Model Context Protocol (MCP) JSON-RPC 2.0 server over stdio.
 /// Compatible with Claude Code, Cursor, Windsurf, Antigravity, and any MCP client.
 pub fn run_mcp_stdio(store: &MemoryStore, default_bucket: &str) -> Result<(), String> {

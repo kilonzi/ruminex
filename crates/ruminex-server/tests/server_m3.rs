@@ -583,7 +583,109 @@ async fn server_multi_writer_and_full_api_with_nordic_ui() {
         .unwrap();
     assert!(compact["live_chunks"].as_u64().unwrap() >= 1);
 
-    // 9. Store stats confirm all writes committed intact
+    // 9. Verify Streamable HTTP MCP (/mcp), OpenAPI 3.1 (/openapi.json), /docs, and Ollama discover
+    let openapi: Value = client
+        .get(format!("{base}/openapi.json"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(openapi["openapi"], "3.1.0");
+    assert!(openapi["paths"]["/mcp"].is_object());
+    assert!(openapi["paths"]["/v1/recall"].is_object());
+
+    let docs_html = client
+        .get(format!("{base}/docs"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(docs_html.contains("tab-docs"));
+
+    // Unauthenticated POST /mcp must return 401 when server has --token
+    let mcp_unauth = client
+        .post(format!("{base}/mcp"))
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(mcp_unauth.status(), 401);
+
+    let mcp_list: Value = client
+        .post(format!("{base}/mcp"))
+        .header("Authorization", &auth)
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(mcp_list["result"]["tools"].as_array().unwrap().len(), 6);
+
+    let mcp_ing: Value = client
+        .post(format!("{base}/mcp"))
+        .header("Authorization", &auth)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "ruminex_ingest",
+                "arguments": {
+                    "key": "mcp/http-note.md",
+                    "content": "Streamable HTTP MCP runs concurrently with the Web UI."
+                }
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(mcp_ing["result"]["isError"], false);
+
+    let mcp_search: Value = client
+        .post(format!("{base}/mcp"))
+        .header("Authorization", &auth)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "ruminex_search",
+                "arguments": { "query": "Streamable HTTP MCP concurrently" }
+            }
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(mcp_search["result"]["isError"], false);
+    assert!(mcp_search["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("mcp/http-note.md"));
+
+    let discover: Value = client
+        .get(format!("{base}/v1/embedder/discover"))
+        .header("Authorization", &auth)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(discover["ollama_running"].is_boolean());
+
+    // 10. Store stats confirm all writes committed intact
     let stats: Value = client
         .get(format!("{base}/v1/stats"))
         .header("Authorization", &auth)
@@ -593,6 +695,6 @@ async fn server_multi_writer_and_full_api_with_nordic_ui() {
         .json()
         .await
         .unwrap();
-    assert!(stats["object_count"].as_u64().unwrap() >= 12);
+    assert!(stats["object_count"].as_u64().unwrap() >= 13);
     assert!(store.verify().unwrap().ok);
 }
