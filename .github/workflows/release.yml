@@ -123,23 +123,6 @@ jobs:
             **Prebuilt CLI Binary:** Download `ruminex-macos-arm64.tar.gz`, `ruminex-macos-x86_64.tar.gz`, or `ruminex-linux-x86_64.tar.gz` below.
           files: release-assets/*
 
-  publish-pypi:
-    needs: [build-wheels, build-sdist]
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish wheels & sdist directly to PyPI via GitHub Trusted Publishing (OIDC)
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          packages-dir: dist/
-          skip-existing: true
-
   publish-docker:
     runs-on: ubuntu-latest
     steps:
