@@ -44,6 +44,8 @@ use crate::types::{
 };
 use crate::vectors::BucketVectorStore;
 
+pub type JobLogSink = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct MemoryStore {
     root: PathBuf,
     catalog: Catalog,
@@ -55,6 +57,8 @@ pub struct MemoryStore {
     synthesizer: Arc<dyn Synthesizer>,
     write_lock: Mutex<()>,
     recovery: RecoverySummary,
+    job_log_sink: RwLock<Option<JobLogSink>>,
+    active_job_logs: Mutex<Option<Vec<String>>>,
 }
 
 impl MemoryStore {
@@ -96,7 +100,35 @@ impl MemoryStore {
             synthesizer,
             write_lock: Mutex::new(()),
             recovery,
+            job_log_sink: RwLock::new(None),
+            active_job_logs: Mutex::new(None),
         })
+    }
+
+    /// Registers an optional real-time callback invoked for every job progress log line.
+    pub fn set_job_log_sink(&self, sink: Option<JobLogSink>) {
+        *self.job_log_sink.write() = sink;
+    }
+
+    fn begin_job_log_capture(&self) {
+        *self.active_job_logs.lock() = Some(Vec::new());
+    }
+
+    fn take_job_logs(&self) -> Vec<String> {
+        self.active_job_logs.lock().take().unwrap_or_default()
+    }
+
+    fn log_job(&self, msg: impl AsRef<str>) {
+        let ts = Utc::now().format("%H:%M:%S");
+        let line = format!("[{ts}] {}", msg.as_ref());
+        if let Some(ref mut buf) = *self.active_job_logs.lock() {
+            if buf.len() < 400 {
+                buf.push(line.clone());
+            }
+        }
+        if let Some(sink) = self.job_log_sink.read().as_ref().cloned() {
+            sink(&line);
+        }
     }
 
     /// Opens an existing store at `path`, matching its stored embedding dimension with the built-in embedder.
@@ -176,6 +208,8 @@ impl MemoryStore {
             synthesizer,
             write_lock: Mutex::new(()),
             recovery,
+            job_log_sink: RwLock::new(None),
+            active_job_logs: Mutex::new(None),
         })
     }
 
@@ -522,6 +556,11 @@ impl MemoryStore {
             StorageMode::Cas
         };
         let max_bytes = req.max_file_bytes.unwrap_or(25 * 1024 * 1024);
+        self.begin_job_log_capture();
+        self.log_job(format!(
+            "Scanning {} (bucket '{}', mode={:?})…",
+            req.source_uri, req.bucket, storage_mode
+        ));
         let eff_ext_cfg = self.effective_extractor_config().ok().map(|(c, _)| c);
         let extract_opts = ExtractOptions {
             extractor_cfg: eff_ext_cfg.as_ref(),
@@ -587,6 +626,10 @@ impl MemoryStore {
                         summary: format!("Failed to scan {}: {err}", req.source_uri),
                         error: Some(err.to_string()),
                         items: Vec::new(),
+                        logs: {
+                            self.log_job(format!("✕ Failed to scan {}: {err}", req.source_uri));
+                            self.take_job_logs()
+                        },
                     };
                     let _ = self.catalog.save_job(&job);
                     return Ok(job);
@@ -594,6 +637,7 @@ impl MemoryStore {
             }
         };
 
+        self.log_job(format!("Discovered {} file(s) to process", entries.len()));
         let mut items = Vec::with_capacity(entries.len());
         let mut seen_keys: HashSet<String> = HashSet::with_capacity(entries.len());
         let mut succeeded_count = 0usize;
@@ -673,6 +717,7 @@ impl MemoryStore {
             match &outcome {
                 ExtractOutcome::Skipped { reason, .. } => {
                     skipped_count += 1;
+                    self.log_job(format!("⊘ {} — {reason}", entry.key));
                     items.push(JobItemOutcome {
                         key: entry.key,
                         source_uri: Some(entry.source_uri),
@@ -742,6 +787,12 @@ impl MemoryStore {
                     } else {
                         succeeded_count += 1;
                         chunks_created += ver.span_count;
+                        self.log_job(format!(
+                            "✓ {} ({} chunks, {} B)",
+                            entry.key,
+                            ver.span_count,
+                            data.len()
+                        ));
                         items.push(JobItemOutcome {
                             key: entry.key,
                             source_uri: Some(entry.source_uri),
@@ -831,6 +882,7 @@ impl MemoryStore {
         }
         let summary = format!("{} ({} chunks)", parts.join(" · "), chunks_created);
 
+        self.log_job(format!("Completed: {summary}"));
         let job = JobRecord {
             job_id: job_id.clone(),
             kind: JobKind::Ingest,
@@ -852,6 +904,7 @@ impl MemoryStore {
             summary: summary.clone(),
             error: None,
             items,
+            logs: self.take_job_logs(),
         };
         self.catalog.save_job(&job)?;
 
@@ -1671,6 +1724,7 @@ impl MemoryStore {
                     ),
                     error: None,
                     items: Vec::new(),
+                    logs: Vec::new(),
                 })
             }
             JobKind::Ingest => {
@@ -1736,6 +1790,7 @@ impl MemoryStore {
                             summary,
                             error: None,
                             items: all_items,
+                            logs: Vec::new(),
                         };
                         let _ = self.catalog.save_job(&job);
                         job
@@ -1808,11 +1863,16 @@ impl MemoryStore {
         validate_bucket(bucket)?;
         let start = Instant::now();
         let started_at_ms = Utc::now().timestamp_millis();
+        self.begin_job_log_capture();
         let mut sched = self.catalog.get_distill_schedule()?;
         let ext_info = self.extractor_info()?;
 
         let core_evaluated = self.catalog.list_span_hit_stats(bucket)?.len();
         let edges_before = self.catalog.list_bucket_edges(bucket)?.len();
+        self.log_job(format!(
+            "Starting {} Distill on bucket '{bucket}' ({core_evaluated} tracked Core chunks, extractor: {})…",
+            trigger, ext_info.name
+        ));
 
         let run = self.ruminate(RuminationOptions {
             bucket: bucket.to_string(),
@@ -1861,6 +1921,10 @@ impl MemoryStore {
                 error: None,
             })
             .collect();
+        self.log_job(format!(
+            "Distill complete: +{} promoted · -{} shed · {} links ({}ms)",
+            record.promoted_count, record.shed_count, record.edges_linked, record.duration_ms
+        ));
         let _ = self.catalog.save_job(&JobRecord {
             job_id: record.run_id.clone(),
             kind: JobKind::Distill,
@@ -1885,6 +1949,7 @@ impl MemoryStore {
             ),
             error: None,
             items: job_items,
+            logs: self.take_job_logs(),
         });
         Ok(record)
     }
@@ -3483,6 +3548,22 @@ impl MemoryStore {
                     let extractor = build_knowledge_extractor(&ext_cfg)?;
                     let keys_list: Vec<String> =
                         source_refs.iter().map(|sr| sr.key.clone()).collect();
+                    let unique_keys: Vec<String> = {
+                        let mut u = Vec::new();
+                        for k in &keys_list {
+                            if !u.contains(k) {
+                                u.push(k.clone());
+                            }
+                        }
+                        u
+                    };
+                    self.log_job(format!(
+                        "Extracting batch #{} ({} chunks from {}) via {}…",
+                        extractor_calls + 1,
+                        group_spans.len(),
+                        unique_keys.join(", "),
+                        extractor.name()
+                    ));
 
                     // Select top-10 most semantically relevant existing Derived statements for AI linking/superseding
                     let mut scored_existing: Vec<(f32, &Tier1Memory)> = existing_t1
@@ -4522,6 +4603,14 @@ impl MemoryStore {
                     error: Some(e.clone()),
                 })
                 .collect(),
+            logs: vec![format!(
+                "[{}] Verified {} segments · {} chunks · {} manifests ({} errors)",
+                Utc::now().format("%H:%M:%S"),
+                report.segments_checked,
+                report.chunks_verified,
+                report.manifests_verified,
+                report.errors.len()
+            )],
         });
         Ok(report)
     }
@@ -4565,6 +4654,13 @@ impl MemoryStore {
             ),
             error: verify.errors.first().cloned(),
             items: Vec::new(),
+            logs: vec![format!(
+                "[{}] Analyzed {} pack segments · {} live chunks · {} B reclaimable",
+                Utc::now().format("%H:%M:%S"),
+                report.pack_segments,
+                report.live_chunks,
+                report.reclaimable_bytes
+            )],
         });
         Ok(report)
     }

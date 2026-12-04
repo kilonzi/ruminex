@@ -1657,6 +1657,8 @@ pub struct JobRecord {
     pub error: Option<String>,
     #[serde(default)]
     pub items: Vec<JobItemOutcome>,
+    #[serde(default)]
+    pub logs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

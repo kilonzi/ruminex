@@ -842,6 +842,36 @@
       background: var(--derived);
       animation: livePulseDot 1.2s ease-in-out infinite;
     }
+    .badge.running {
+      background: var(--derived-soft);
+      color: var(--derived);
+      border: 1px solid rgba(5, 150, 105, 0.25);
+    }
+    .job-subrow td {
+      background: var(--canvas) !important;
+      padding: 0 14px 12px 14px !important;
+      cursor: default !important;
+      max-width: 0;
+    }
+    .job-log-box {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.55;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      max-height: 180px;
+      max-width: 100%;
+      box-sizing: border-box;
+      overflow: auto;
+      color: var(--ink-2);
+    }
+    .job-log-line {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      padding: 1px 0;
+    }
     @keyframes livePulseDot {
       0%, 100% { opacity: 1; transform: scale(1); }
       50% { opacity: 0.35; transform: scale(0.75); }
@@ -1682,14 +1712,6 @@
         </div>
       </div>
 
-      <div id="distill-live-console" class="distill-console">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <span style="color:var(--derived); font-weight:600;">● Live Job Stream</span>
-          <button class="pill" id="distill-console-clear" style="padding:2px 8px; font-size:11px;">Hide</button>
-        </div>
-        <div id="distill-console-lines"></div>
-      </div>
-
       <div id="jobs-table-host"></div>
     </section>
 
@@ -2139,6 +2161,8 @@
       schedule: null,
       distillRuns: [],
       jobs: [],
+      liveJobs: {},
+      openDetailJobId: null,
       sources: [],
       fsPath: '',
       fsParent: null,
@@ -2454,6 +2478,19 @@
         state.distillRuns = runs || [];
         state.epochs = epochs;
         state.jobs = Array.isArray(jobs) ? jobs : [];
+        // Reconcile server-active running jobs on page reload
+        const serverRunningIds = new Set();
+        for (const j of state.jobs) {
+          if (j.status === 'running') {
+            serverRunningIds.add(j.job_id);
+            state.liveJobs[j.job_id] = j;
+          }
+        }
+        for (const lid of Object.keys(state.liveJobs)) {
+          if (!serverRunningIds.has(lid)) delete state.liveJobs[lid];
+        }
+        const firstRunning = Object.values(state.liveJobs)[0];
+        setRunningJob(firstRunning ? (firstRunning.kind === 'distill' ? 'Distilling…' : 'Syncing…') : null);
 
         const bucketList = buckets.length ? buckets : ['default'];
         if (!bucketList.includes(state.bucket)) state.bucket = bucketList[0];
@@ -3187,7 +3224,7 @@
      * Reusable fixed-height scrollable + paginated table component.
      * Shared across Jobs, Core (Sources, Documents, Chunks), and Derived (Table view).
      */
-    function renderDataTable(hostId, pagerKey, { columns, rows, emptyText, rowGroupKey, onView, renderActions, afterRender, rerender }) {
+    function renderDataTable(hostId, pagerKey, { columns, rows, emptyText, rowGroupKey, onView, renderActions, renderSubRow, afterRender, rerender }) {
       const host = $(hostId);
       if (!host) return;
       const pager = tablePager[pagerKey] || (tablePager[pagerKey] = { page: 1, pageSize: 20 });
@@ -3214,11 +3251,13 @@
             const actionHtml = renderActions
               ? renderActions(row, localIdx)
               : `<button class="pill dt-view-btn" data-dt-idx="${localIdx}" style="padding:3px 10px; font-size:11.5px;">View</button>`;
+            const subHtml = renderSubRow ? renderSubRow(row, localIdx) : '';
             return `
               <tr class="${isBreak ? 'dt-group-break' : ''}" data-dt-idx="${localIdx}">
                 ${cells}
                 <td style="text-align:right; white-space:nowrap;">${actionHtml}</td>
               </tr>
+              ${subHtml ? `<tr class="job-subrow"><td colspan="${columns.length + 1}">${subHtml}</td></tr>` : ''}
             `;
           }).join('')
         : `<tr><td colspan="${columns.length + 1}"><div class="empty">${emptyText || 'No items found.'}</div></td></tr>`;
@@ -4539,8 +4578,15 @@
 
     function allMergedJobs() {
       const byId = new Map();
-      for (const j of (state.jobs || [])) byId.set(j.job_id, j);
-      // Merge legacy distillRuns not yet present in jobs table
+      // 1. Currently running live jobs first
+      for (const lj of Object.values(state.liveJobs || {})) {
+        byId.set(lj.job_id, lj);
+      }
+      // 2. Persisted & server-active jobs
+      for (const j of (state.jobs || [])) {
+        if (!byId.has(j.job_id)) byId.set(j.job_id, j);
+      }
+      // 3. Merge legacy distillRuns not yet present in jobs table
       for (const r of (state.distillRuns || [])) {
         if (byId.has(r.run_id)) continue;
         byId.set(r.run_id, {
@@ -4556,16 +4602,29 @@
           total_items: r.core_evaluated || 0,
           succeeded_count: r.promoted_count || 0,
           unchanged_count: r.shed_count || 0,
+          skipped_count: 0,
+          deleted_count: 0,
           failed_count: 0,
           chunks_created: r.edges_linked || 0,
           summary: `+${r.promoted_count} promoted · -${r.shed_count} shed · ${r.edges_linked} links (${r.extractor})`,
           error: null,
           items: (r.created_memory_ids || []).map((mid) => ({ key: mid, status: 'succeeded', chunks_created: 1, byte_len: 0, error: null })),
+          logs: [],
           _legacy_epoch: r.epoch,
           _legacy_parent_epoch: r.parent_epoch,
         });
       }
-      return [...byId.values()].sort((a, b) => (b.started_at_ms || 0) - (a.started_at_ms || 0));
+      return [...byId.values()].sort((a, b) => {
+        const ar = a.status === 'running' ? 1 : 0;
+        const br = b.status === 'running' ? 1 : 0;
+        if (ar !== br) return br - ar;
+        return (b.started_at_ms || 0) - (a.started_at_ms || 0);
+      });
+    }
+
+    function fmtJobDuration(j) {
+      const ms = j.status === 'running' ? Math.max(0, Date.now() - (j.started_at_ms || Date.now())) : (j.duration_ms || 0);
+      return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms)}ms`;
     }
 
     function renderJobsTab() {
@@ -4583,20 +4642,35 @@
       const kindTag = (k) => k === 'ingest' ? '<span class="tier-tag tier-c">INGEST</span>'
         : k === 'distill' ? '<span class="tier-tag tier-d">DISTILL</span>'
         : `<span class="tier-tag tier-b">${esc(k.toUpperCase())}</span>`;
-      const statusBadge = (s) => s === 'succeeded' ? 'derived' : s === 'partial' ? 'fading' : s === 'failed' ? 'danger' : 'core';
+      const statusCell = (j) => {
+        if (j.status === 'running') {
+          return '<span class="badge running"><span class="live-job-dot" style="width:6px; height:6px;"></span> running</span>';
+        }
+        const cls = j.status === 'succeeded' ? 'derived' : j.status === 'partial' ? 'fading' : j.status === 'failed' ? 'danger' : 'core';
+        return `<span class="badge ${cls}">${esc(j.status)}</span>`;
+      };
 
       renderDataTable('jobs-table-host', 'jobs', {
         rows: filtered,
-        emptyText: 'No jobs yet. Click <strong>+ Ingest Folder</strong> or <strong>Distill Now</strong> to start one.',
+        emptyText: 'No jobs yet. Click <strong>+ Add Source</strong> or <strong>Distill Now</strong> to start one.',
         rerender: renderJobsTab,
         onView: (j) => {
           state.selectedJobId = j.job_id;
           state.jobItemFilter = 'all';
           openJobDetailModal(j);
         },
+        renderSubRow: (j) => {
+          if (j.status !== 'running') return '';
+          const logs = (j.logs && j.logs.length) ? j.logs : [j.summary || 'Starting…'];
+          return `
+            <div class="job-log-box" data-live-log-box="${esc(j.job_id)}">
+              ${logs.map((ln) => `<div class="job-log-line">${esc(ln)}</div>`).join('')}
+            </div>
+          `;
+        },
         columns: [
           { label: 'Type', render: (j) => kindTag(j.kind) },
-          { label: 'Status', render: (j) => `<span class="badge ${statusBadge(j.status)}">${esc(j.status)}</span>` },
+          { label: 'Status', render: (j) => statusCell(j) },
           {
             label: 'Source / Extractor',
             render: (j) => `
@@ -4606,12 +4680,12 @@
           },
           {
             label: 'Summary',
-            render: (j) => `<div class="muted-2 dt-cell-trunc" style="font-size:12.5px;">${esc(j.summary)}</div>`,
+            render: (j) => `<div class="muted-2 dt-cell-trunc" data-live-summary="${esc(j.job_id)}" style="font-size:12.5px;">${esc(j.summary)}</div>`,
           },
           {
             label: 'Duration',
             align: 'right',
-            render: (j) => `<span class="mono muted">${Math.round(j.duration_ms || 0)}ms</span>`,
+            render: (j) => `<span class="mono muted" data-live-dur="${esc(j.job_id)}">${fmtJobDuration(j)}</span>`,
           },
           {
             label: 'Started',
@@ -4619,10 +4693,16 @@
             render: (j) => `<span class="mono muted" style="white-space:nowrap;">${fmtTime(j.started_at_ms)}</span>`,
           },
         ],
+        afterRender: (host) => {
+          host.querySelectorAll('[data-live-log-box]').forEach((box) => {
+            box.scrollTop = box.scrollHeight;
+          });
+        },
       });
     }
 
     function openJobDetailModal(j) {
+      state.openDetailJobId = j.job_id;
       const host = openDetailModal(`${j.kind.charAt(0).toUpperCase() + j.kind.slice(1)} Job Details`);
       renderJobDetailInto(host, j);
     }
@@ -4630,18 +4710,20 @@
     function renderJobDetailInto(host, j) {
       if (!host) return;
       const isIngest = j.kind === 'ingest';
-      const statusCls = j.status === 'succeeded' ? 'derived' : j.status === 'partial' ? 'fading' : j.status === 'failed' ? 'danger' : 'core';
+      const isRunning = j.status === 'running';
+      const statusCls = isRunning ? 'running' : j.status === 'succeeded' ? 'derived' : j.status === 'partial' ? 'fading' : j.status === 'failed' ? 'danger' : 'core';
       const modeLabel = j.storage_mode === 'reference' ? 'in-place reference' : j.storage_mode === 'cas' ? 'CAS copy' : '';
       const items = j.items || [];
+      const logs = j.logs || [];
       const shownItems = items.filter((it) => state.jobItemFilter === 'all' || it.status === state.jobItemFilter);
 
       host.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
           <div style="min-width:0;">
             <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:4px;">
-              <span class="badge ${statusCls}">${esc(j.status)}</span>
+              <span class="badge ${statusCls}">${isRunning ? '<span class="live-job-dot" style="width:6px; height:6px;"></span> ' : ''}${esc(j.status)}</span>
               ${modeLabel ? `<span class="badge core">${esc(modeLabel)}</span>` : ''}
-              <span class="mono muted" style="font-size:11.5px;">${esc(j.job_id)} · ${fmtTime(j.started_at_ms)} · ${Math.round(j.duration_ms || 0)}ms</span>
+              <span class="mono muted" style="font-size:11.5px;">${esc(j.job_id)} · ${fmtTime(j.started_at_ms)} · ${fmtJobDuration(j)}</span>
             </div>
             ${j.source_uri ? `<div class="mono" style="font-size:12px; color:var(--ink-2); word-break:break-all;">${esc(j.source_uri)}</div>` : ''}
           </div>
@@ -4650,6 +4732,18 @@
 
         ${j.error ? `<div style="padding:10px 12px; border-radius:8px; background:var(--danger-soft); color:var(--danger); font-family:var(--mono); font-size:12px; margin-bottom:12px;">${esc(j.error)}</div>` : ''}
 
+        ${(isRunning || logs.length) ? `
+          <div style="margin-bottom:14px;">
+            <div class="kicker" style="margin-bottom:6px; display:flex; align-items:center; gap:6px;">
+              ${isRunning ? '<span class="live-job-dot" style="width:6px; height:6px;"></span> Live Logs' : `Execution Logs (${logs.length})`}
+            </div>
+            <div class="job-log-box" id="modal-job-logs" data-live-log-box="${esc(j.job_id)}" style="max-height:200px;">
+              ${logs.length ? logs.map((ln) => `<div class="job-log-line">${esc(ln)}</div>`).join('') : `<div class="job-log-line">${esc(j.summary || 'Starting…')}</div>`}
+            </div>
+          </div>
+        ` : ''}
+
+        ${!isRunning ? `
         <div style="display:grid; grid-template-columns:repeat(${isIngest ? 6 : 4},minmax(0,1fr)); gap:8px; margin-bottom:14px;">
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Scanned' : 'Evaluated'}</div><div class="stat-big" style="font-size:18px;">${j.total_items}</div></div>
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">${isIngest ? 'Succeeded' : 'Promoted'}</div><div class="stat-big" style="font-size:18px; color:var(--derived);">${j.succeeded_count}</div></div>
@@ -4658,6 +4752,7 @@
           ${isIngest ? `<div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Deleted</div><div class="stat-big" style="font-size:18px; color:${j.deleted_count ? 'var(--fading)' : 'var(--ink-3)'};">${j.deleted_count || 0}</div></div>` : ''}
           <div class="stat-block" style="padding:10px 12px; cursor:default;"><div class="mono muted" style="font-size:10.5px;">Failed</div><div class="stat-big" style="font-size:18px; color:${j.failed_count ? 'var(--danger)' : 'var(--ink-3)'};">${j.failed_count}</div></div>
         </div>
+        ` : ''}
 
         ${items.length ? `
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
@@ -5016,18 +5111,35 @@
       });
     })();
 
-    function appendDistillConsole(line) {
-      const box = $('distill-live-console');
-      const lines = $('distill-console-lines');
-      if (!box || !lines) return;
-      box.classList.add('visible');
-      const d = document.createElement('div');
-      d.className = 'distill-log-line';
-      d.textContent = `[${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}] ${line}`;
-      lines.prepend(d);
-      while (lines.children.length > 10) lines.removeChild(lines.lastChild);
+    // Tick live elapsed duration for any running job in the Jobs table
+    setInterval(() => {
+      const running = Object.values(state.liveJobs || {});
+      if (!running.length) return;
+      for (const j of running) {
+        const el = document.querySelector(`[data-live-dur="${CSS.escape(j.job_id)}"]`);
+        if (el) el.textContent = fmtJobDuration(j);
+      }
+    }, 500);
+
+    function appendLiveJobLogLine(jobId, line) {
+      if (!jobId || !line) return;
+      const lj = state.liveJobs[jobId];
+      if (lj) {
+        if (!Array.isArray(lj.logs)) lj.logs = [];
+        lj.logs.push(line);
+        if (lj.logs.length > 400) lj.logs.shift();
+        lj.summary = line;
+      }
+      const sumEl = document.querySelector(`[data-live-summary="${CSS.escape(jobId)}"]`);
+      if (sumEl) sumEl.textContent = line;
+      document.querySelectorAll(`[data-live-log-box="${CSS.escape(jobId)}"]`).forEach((box) => {
+        const row = document.createElement('div');
+        row.className = 'job-log-line';
+        row.textContent = line;
+        box.appendChild(row);
+        box.scrollTop = box.scrollHeight;
+      });
     }
-    $('distill-console-clear').addEventListener('click', () => $('distill-live-console').classList.remove('visible'));
 
     function pulseConcentricRing() {
       const pr = $('concentric-pulse-ring');
@@ -5090,20 +5202,61 @@
 
     function handleIncomingEvent(ev) {
       if (!ev || !ev.kind) return;
+      if (ev.kind === 'job_log') {
+        const m = ev.meta || {};
+        appendLiveJobLogLine(m.job_id, m.line || ev.summary);
+        return;
+      }
       state.liveEvents.unshift(ev);
       if (state.liveEvents.length > 30) state.liveEvents.length = 30;
       renderLiveFeed();
       pulseConcentricRing();
       if (ev.kind === 'recall') importRecentRecallIntoHistory(ev);
-      if (ev.kind === 'distill_start' || ev.kind === 'job_start') {
-        setRunningJob(ev.kind === 'distill_start' ? 'Distilling…' : 'Syncing…');
-        appendDistillConsole(ev.summary);
+      if (ev.kind === 'job_start' || ev.kind === 'distill_start') {
+        const m = ev.meta || {};
+        const jid = m.job_id || `live_${Date.now()}`;
+        const kind = m.kind || m.job_kind || (ev.kind === 'distill_start' ? 'distill' : 'ingest');
+        state.liveJobs[jid] = {
+          job_id: jid,
+          kind,
+          status: 'running',
+          bucket: m.bucket || ev.bucket || state.bucket,
+          source_uri: m.source_uri || null,
+          storage_mode: m.storage_mode || null,
+          started_at_ms: m.started_at_ms || ev.ts_ms || Date.now(),
+          duration_ms: 0,
+          total_items: 0,
+          succeeded_count: 0,
+          unchanged_count: 0,
+          skipped_count: 0,
+          deleted_count: 0,
+          failed_count: 0,
+          chunks_created: 0,
+          summary: ev.summary || 'Running…',
+          error: null,
+          items: [],
+          logs: Array.isArray(m.logs) ? [...m.logs] : [ev.summary || 'Started…'],
+        };
+        setRunningJob(kind === 'distill' ? 'Distilling…' : 'Syncing…');
+        renderJobsTab();
       }
-      if (ev.kind === 'distill_done' || ev.kind === 'job_done') {
-        setRunningJob(null);
-        appendDistillConsole(ev.summary);
+      if (ev.kind === 'job_done' || ev.kind === 'distill_done') {
+        const m = ev.meta || {};
+        if (m.live_id && state.liveJobs[m.live_id]) {
+          delete state.liveJobs[m.live_id];
+        } else if (ev.kind === 'distill_done') {
+          for (const k of Object.keys(state.liveJobs)) {
+            if (state.liveJobs[k].kind === 'distill') delete state.liveJobs[k];
+          }
+        }
+        if (!Object.keys(state.liveJobs).length) setRunningJob(null);
+        // If user had the running job's detail modal open, transition it smoothly to the finished job!
+        if (m.job && m.live_id && state.openDetailJobId === m.live_id && $('modal-detail').classList.contains('open')) {
+          state.openDetailJobId = m.job.job_id;
+          renderJobDetailInto($('modal-detail-body'), m.job);
+        }
       }
-      if (ev.kind === 'ingest') {
+      if (ev.kind === 'ingest' && !Object.keys(state.liveJobs).length) {
         setRunningJob(null);
       }
       if (ev.kind === 'distill_done' || ev.kind === 'job_done' || ev.kind === 'ingest' || ev.kind === 'shed' || ev.kind === 'restore' || ev.kind === 'demo_loaded') {
@@ -5123,7 +5276,7 @@
       const qs = state.token ? `?token=${encodeURIComponent(state.token)}` : '';
       const es = new EventSource(`/v1/events${qs}`);
       state.eventSource = es;
-      const kinds = ['recall', 'ingest', 'delete', 'distill_start', 'distill_done', 'job_start', 'job_done', 'shed', 'restore', 'demo_loaded'];
+      const kinds = ['recall', 'ingest', 'delete', 'distill_start', 'distill_done', 'job_start', 'job_log', 'job_done', 'shed', 'restore', 'demo_loaded'];
       kinds.forEach((k) => {
         es.addEventListener(k, (e) => {
           try { handleIncomingEvent(JSON.parse(e.data)); } catch {}

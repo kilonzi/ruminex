@@ -19,7 +19,7 @@ use parking_lot::Mutex;
 use ruminex_core::{
     CreateDataSourceRequest, CreateDerivedMemoryRequest, DataSourceRecord, DistillRunRecord,
     DistillSchedule, EmbedderConfig, EmbedderInfo, EpisodeResult, ExtractorConfig, ExtractorInfo,
-    IngestSourceRequest, JobKind, JobRecord, MemoryStore, Metadata, PutEpisodeRequest,
+    IngestSourceRequest, JobKind, JobRecord, JobStatus, MemoryStore, Metadata, PutEpisodeRequest,
     RecallOptions, ReplaySuiteEntry, RuminationOptions, RuminexError, SchemaQueryOptions,
     SchemaRegistration, ShedStaleReport, SnapshotSummary, StorageMode, TierPolicy,
     UpdateDataSourceRequest, UpdateDerivedMemoryRequest,
@@ -195,12 +195,115 @@ pub struct AppState {
     events_tx: broadcast::Sender<ServerEvent>,
     watch_reload_tx: broadcast::Sender<()>,
     recent_events: Arc<Mutex<VecDeque<ServerEvent>>>,
+    active_jobs: Arc<Mutex<Vec<JobRecord>>>,
     webhook_url: Option<String>,
     token: Option<String>,
     ui_enabled: bool,
 }
 
 impl AppState {
+    pub fn start_active_job(
+        &self,
+        kind: JobKind,
+        bucket: &str,
+        source_uri: Option<String>,
+        summary: impl Into<String>,
+    ) -> String {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let live_id = format!("live_{}_{}", kind.as_str(), now_ms);
+        let sum_str = summary.into();
+        let rec = JobRecord {
+            job_id: live_id.clone(),
+            kind,
+            status: JobStatus::Running,
+            bucket: bucket.to_string(),
+            source_uri,
+            source_id: None,
+            storage_mode: None,
+            started_at_ms: now_ms,
+            finished_at_ms: None,
+            duration_ms: 0.0,
+            total_items: 0,
+            succeeded_count: 0,
+            unchanged_count: 0,
+            skipped_count: 0,
+            deleted_count: 0,
+            failed_count: 0,
+            chunks_created: 0,
+            summary: sum_str.clone(),
+            error: None,
+            items: Vec::new(),
+            logs: vec![format!("[started] {sum_str}")],
+        };
+        {
+            let mut active = self.active_jobs.lock();
+            active.insert(0, rec.clone());
+            if active.len() > 16 {
+                active.truncate(16);
+            }
+        }
+        // Stream every core `log_job(...)` line into this active job + live SSE `job_log`
+        let active_ref = Arc::clone(&self.active_jobs);
+        let events_ref = self.events_tx.clone();
+        let lid_clone = live_id.clone();
+        let b_clone = bucket.to_string();
+        let kind_str = kind.as_str().to_string();
+        self.store.set_job_log_sink(Some(Arc::new(move |line: &str| {
+            let ts_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            {
+                let mut active = active_ref.lock();
+                if let Some(j) = active.iter_mut().find(|x| x.job_id == lid_clone) {
+                    if j.logs.len() < 400 {
+                        j.logs.push(line.to_string());
+                    }
+                    j.summary = line.to_string();
+                    j.duration_ms = (ts_ms - j.started_at_ms).max(0) as f64;
+                }
+            }
+            let _ = events_ref.send(ServerEvent {
+                kind: "job_log".to_string(),
+                bucket: b_clone.clone(),
+                summary: line.to_string(),
+                meta: serde_json::json!({
+                    "job_id": lid_clone,
+                    "job_kind": kind_str,
+                    "line": line
+                }),
+                ts_ms,
+            });
+        })));
+        self.emit_event(
+            "job_start",
+            bucket,
+            sum_str,
+            serde_json::to_value(&rec).unwrap_or_default(),
+        );
+        live_id
+    }
+
+    pub fn finish_active_job(&self, live_id: &str, final_job: Option<&JobRecord>) {
+        self.store.set_job_log_sink(None);
+        {
+            let mut active = self.active_jobs.lock();
+            active.retain(|x| x.job_id != live_id);
+        }
+        let meta = serde_json::json!({
+            "live_id": live_id,
+            "job": final_job
+        });
+        if let Some(j) = final_job {
+            self.emit_event("job_done", &j.bucket, j.summary.clone(), meta);
+        } else {
+            self.emit_event("job_done", "default", "Job finished", meta);
+        }
+    }
+
     pub fn emit_event(&self, kind: &str, bucket: &str, summary: impl Into<String>, meta: serde_json::Value) {
         let ts_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -237,6 +340,7 @@ impl AppState {
         let (events_tx, _) = broadcast::channel::<ServerEvent>(256);
         let (watch_reload_tx, _) = broadcast::channel::<()>(32);
         let recent_events = Arc::new(Mutex::new(VecDeque::with_capacity(48)));
+        let active_jobs = Arc::new(Mutex::new(Vec::new()));
         let webhook_url = std::env::var("RUMINEX_WEBHOOK_URL")
             .ok()
             .map(|s| s.trim().to_string())
@@ -423,6 +527,7 @@ impl AppState {
             events_tx,
             watch_reload_tx,
             recent_events,
+            active_jobs,
             webhook_url,
             token,
             ui_enabled,
@@ -1360,20 +1465,11 @@ fn spawn_distill_scheduler(state: AppState) {
                 }
                 if let Some(next_ms) = sched.next_run_ms {
                     if now_ms >= next_ms {
-                        let start_kind = if sched.job_kind == JobKind::Distill {
-                            "distill_start"
-                        } else {
-                            "job_start"
-                        };
-                        state.emit_event(
-                            start_kind,
+                        let live_id = state.start_active_job(
+                            sched.job_kind,
                             &sched.bucket,
-                            format!("Scheduled {} started ({})", sched.job_kind.as_str(), sched.name),
-                            serde_json::json!({
-                                "schedule_id": sched.schedule_id,
-                                "job_kind": sched.job_kind.as_str(),
-                                "trigger": "scheduled"
-                            }),
+                            Some(sched.name.clone()),
+                            format!("Scheduled {} ({})…", sched.job_kind.as_str(), sched.name),
                         );
                         let (reply, rx) = oneshot::channel();
                         let _ = state
@@ -1385,21 +1481,13 @@ fn spawn_distill_scheduler(state: AppState) {
                             })
                             .await;
                         if let Ok(Ok(job)) = rx.await {
-                            let done_kind = if job.kind == JobKind::Distill {
-                                "distill_done"
-                            } else {
-                                "job_done"
-                            };
-                            state.emit_event(
-                                done_kind,
-                                &job.bucket,
-                                format!("Scheduled {} ({}) → {}", job.kind.as_str(), sched.name, job.summary),
-                                serde_json::to_value(&job).unwrap_or_default(),
-                            );
+                            state.finish_active_job(&live_id, Some(&job));
                             eprintln!(
                                 "ruminex scheduled job complete: schedule={} kind={} job={} summary={}",
                                 sched.name, job.kind.as_str(), job.job_id, job.summary
                             );
+                        } else {
+                            state.finish_active_job(&live_id, None);
                         }
                     }
                 }
@@ -1504,22 +1592,27 @@ fn spawn_source_watcher(state: AppState) {
                         .collect();
                     for (sid, bucket, name) in ready {
                         dirty_sources.remove(&sid);
-                        state.emit_event(
-                            "job_start",
+                        let live_id = state.start_active_job(
+                            JobKind::Ingest,
                             &bucket,
+                            Some(name.clone()),
                             format!("Watcher syncing '{name}'…"),
-                            serde_json::json!({ "source_id": sid, "job_kind": "ingest", "trigger": "watch" }),
                         );
                         let (reply, rx) = oneshot::channel();
                         if state.writer_tx.send(WriteCmd::SyncDataSource { source_id: sid.clone(), reply }).await.is_ok() {
                             if let Ok(Ok(job)) = rx.await {
+                                state.finish_active_job(&live_id, Some(&job));
                                 state.emit_event(
                                     "ingest",
                                     &job.bucket,
                                     format!("Watcher synced '{name}': {}", job.summary),
                                     serde_json::to_value(&job).unwrap_or_default(),
                                 );
+                            } else {
+                                state.finish_active_job(&live_id, None);
                             }
+                        } else {
+                            state.finish_active_job(&live_id, None);
                         }
                     }
                 }
@@ -1710,11 +1803,11 @@ async fn handle_run_distill(
     Json(body): Json<RunDistillBody>,
 ) -> Response {
     let ev_bucket = body.bucket.clone();
-    state.emit_event(
-        "distill_start",
+    let live_id = state.start_active_job(
+        JobKind::Distill,
         &ev_bucket,
-        format!("Manual Distill started on bucket '{ev_bucket}'"),
-        serde_json::json!({ "trigger": "manual", "min_core_hits": body.min_core_hits }),
+        state.store.extractor_info().ok().map(|e| e.name),
+        format!("Distilling bucket '{ev_bucket}'…"),
     );
     let (reply, rx) = oneshot::channel();
     if state
@@ -1731,10 +1824,13 @@ async fn handle_run_distill(
         .await
         .is_err()
     {
+        state.finish_active_job(&live_id, None);
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
     }
     match rx.await {
         Ok(Ok(rec)) => {
+            let final_job = state.store.get_job(&rec.run_id).ok();
+            state.finish_active_job(&live_id, final_job.as_ref());
             state.emit_event(
                 "distill_done",
                 &rec.bucket,
@@ -1746,8 +1842,14 @@ async fn handle_run_distill(
             );
             Json(rec).into_response()
         }
-        Ok(Err(e)) => map_core_err(e),
-        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+        Ok(Err(e)) => {
+            state.finish_active_job(&live_id, None);
+            map_core_err(e)
+        }
+        Err(_) => {
+            state.finish_active_job(&live_id, None);
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply")
+        }
     }
 }
 
@@ -2067,14 +2169,50 @@ async fn handle_list_jobs(
         _ => None,
     };
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let running: Vec<JobRecord> = {
+        let active = state.active_jobs.lock();
+        active
+            .iter()
+            .filter(|j| kind.map_or(true, |k| j.kind == k))
+            .cloned()
+            .map(|mut j| {
+                j.duration_ms = (now_ms - j.started_at_ms).max(0) as f64;
+                j
+            })
+            .collect()
+    };
     let store = Arc::clone(&state.store);
-    run_blocking_json(move || store.list_jobs(kind, limit)).await
+    match tokio::task::spawn_blocking(move || store.list_jobs(kind, limit)).await {
+        Ok(Ok(mut persisted)) => {
+            let mut combined = running;
+            combined.append(&mut persisted);
+            combined.truncate(limit);
+            Json(combined).into_response()
+        }
+        Ok(Err(e)) => map_core_err(e),
+        Err(e) => error_response(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+    }
 }
 
 async fn handle_get_job(
     State(state): State<AppState>,
     AxumPath(job_id): AxumPath<String>,
 ) -> Response {
+    {
+        let active = state.active_jobs.lock();
+        if let Some(mut j) = active.iter().find(|x| x.job_id == job_id).cloned() {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            j.duration_ms = (now_ms - j.started_at_ms).max(0) as f64;
+            return Json(j).into_response();
+        }
+    }
     let store = Arc::clone(&state.store);
     run_blocking_json(move || store.get_job(&job_id)).await
 }
@@ -2085,6 +2223,12 @@ async fn handle_ingest_source(
 ) -> Response {
     let bucket = req.bucket.clone();
     let uri = req.source_uri.clone();
+    let live_id = state.start_active_job(
+        JobKind::Ingest,
+        &bucket,
+        Some(uri.clone()),
+        format!("Ingesting '{uri}'…"),
+    );
     let (reply, rx) = oneshot::channel();
     if state
         .writer_tx
@@ -2092,27 +2236,28 @@ async fn handle_ingest_source(
         .await
         .is_err()
     {
+        state.finish_active_job(&live_id, None);
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
     }
     match rx.await {
         Ok(Ok(job)) => {
+            state.finish_active_job(&live_id, Some(&job));
             state.emit_event(
                 "ingest",
                 &bucket,
                 format!("Ingest '{}': {}", uri, job.summary),
-                serde_json::json!({
-                    "job_id": job.job_id,
-                    "source_uri": uri,
-                    "succeeded": job.succeeded_count,
-                    "unchanged": job.unchanged_count,
-                    "failed": job.failed_count,
-                    "chunks": job.chunks_created
-                }),
+                serde_json::to_value(&job).unwrap_or_default(),
             );
             (StatusCode::CREATED, Json(job)).into_response()
         }
-        Ok(Err(e)) => map_core_err(e),
-        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+        Ok(Err(e)) => {
+            state.finish_active_job(&live_id, None);
+            map_core_err(e)
+        }
+        Err(_) => {
+            state.finish_active_job(&live_id, None);
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply")
+        }
     }
 }
 
@@ -2398,14 +2543,16 @@ async fn handle_create_source(
 ) -> Response {
     let bucket = req.bucket.clone();
     let name = req.name.clone().unwrap_or_else(|| req.source_uri.clone());
-    if req.sync_now {
-        state.emit_event(
-            "job_start",
+    let live_id = if req.sync_now {
+        Some(state.start_active_job(
+            JobKind::Ingest,
             &bucket,
+            Some(req.source_uri.clone()),
             format!("Syncing source '{name}'…"),
-            serde_json::json!({ "job_kind": "ingest", "trigger": "manual" }),
-        );
-    }
+        ))
+    } else {
+        None
+    };
     let (reply, rx) = oneshot::channel();
     if state
         .writer_tx
@@ -2413,11 +2560,17 @@ async fn handle_create_source(
         .await
         .is_err()
     {
+        if let Some(ref lid) = live_id {
+            state.finish_active_job(lid, None);
+        }
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
     }
     match rx.await {
         Ok(Ok((source, job))) => {
             let _ = state.watch_reload_tx.send(());
+            if let Some(ref lid) = live_id {
+                state.finish_active_job(lid, job.as_ref());
+            }
             if let Some(ref j) = job {
                 state.emit_event(
                     "ingest",
@@ -2432,8 +2585,18 @@ async fn handle_create_source(
             )
                 .into_response()
         }
-        Ok(Err(e)) => map_core_err(e),
-        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+        Ok(Err(e)) => {
+            if let Some(ref lid) = live_id {
+                state.finish_active_job(lid, None);
+            }
+            map_core_err(e)
+        }
+        Err(_) => {
+            if let Some(ref lid) = live_id {
+                state.finish_active_job(lid, None);
+            }
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply")
+        }
     }
 }
 
@@ -2492,11 +2655,15 @@ async fn handle_sync_source(
     State(state): State<AppState>,
     AxumPath(source_id): AxumPath<String>,
 ) -> Response {
-    state.emit_event(
-        "job_start",
-        "default",
-        format!("Syncing source {source_id}…"),
-        serde_json::json!({ "source_id": source_id, "job_kind": "ingest", "trigger": "manual" }),
+    let ds_info = state.store.get_data_source(&source_id).ok();
+    let live_id = state.start_active_job(
+        JobKind::Ingest,
+        ds_info.as_ref().map(|d| d.bucket.as_str()).unwrap_or("default"),
+        ds_info.as_ref().map(|d| d.source_uri.clone()),
+        format!(
+            "Syncing '{}'…",
+            ds_info.as_ref().map(|d| d.name.as_str()).unwrap_or(&source_id)
+        ),
     );
     let (reply, rx) = oneshot::channel();
     if state
@@ -2505,10 +2672,12 @@ async fn handle_sync_source(
         .await
         .is_err()
     {
+        state.finish_active_job(&live_id, None);
         return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
     }
     match rx.await {
         Ok(Ok(job)) => {
+            state.finish_active_job(&live_id, Some(&job));
             state.emit_event(
                 "ingest",
                 &job.bucket,
@@ -2517,8 +2686,14 @@ async fn handle_sync_source(
             );
             Json(job).into_response()
         }
-        Ok(Err(e)) => map_core_err(e),
-        Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
+        Ok(Err(e)) => {
+            state.finish_active_job(&live_id, None);
+            map_core_err(e)
+        }
+        Err(_) => {
+            state.finish_active_job(&live_id, None);
+            error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply")
+        }
     }
 }
 
