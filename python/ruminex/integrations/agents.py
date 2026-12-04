@@ -76,8 +76,8 @@ class RuminexMemory:
         from ruminex.integrations import RuminexMemory
 
         mem = RuminexMemory(MemoryStore.open("./ruminex_store"), agent_id="sre-bot")
-        mem.remember("policies/sla.md", "P1 incidents must be acknowledged within 5 minutes.")
-        context = mem.recall_context("P1 acknowledgement SLA", k=10)
+        mem.ingest("policies/sla.md", "P1 incidents must be acknowledged within 5 minutes.")
+        context = mem.search("P1 acknowledgement SLA", k=10)
     """
 
     def __init__(
@@ -103,7 +103,7 @@ class RuminexMemory:
             meta.update({str(k): str(v) for k, v in extra.items()})
         return meta
 
-    def remember(
+    def ingest(
         self,
         key: str,
         content: str | bytes,
@@ -119,7 +119,10 @@ class RuminexMemory:
             index_now=True,
         )
 
-    def recall_context(
+    # Backwards-compatible alias
+    remember = ingest
+
+    def search(
         self,
         query: str,
         *,
@@ -144,6 +147,9 @@ class RuminexMemory:
             lines.append(f"- ({hit.tier}/{hit.kind or 'chunk'}, {hit.score:.0%}) {hit.text}{cite}")
         return "\n".join(lines)
 
+    # Backwards-compatible alias
+    recall_context = search
+
     def save_turn(
         self,
         session_id: str,
@@ -157,7 +163,7 @@ class RuminexMemory:
             f"## User\n\n{user_message.strip()}\n\n"
             f"## Assistant\n\n{assistant_message.strip()}\n"
         )
-        ver = self.remember(
+        ver = self.ingest(
             f"episodes/{session_id}.md",
             body,
             metadata={"type": "episode", "session_id": session_id},
@@ -190,7 +196,7 @@ class RuminexMemory:
             if not q and isinstance(state.get("messages"), list) and state["messages"]:
                 last = state["messages"][-1]
                 q = str(getattr(last, "content", None) or (last.get("content", "") if isinstance(last, dict) else ""))
-            return {output_key: self.recall_context(q, k=k) if q else ""}
+            return {output_key: self.search(q, k=k) if q else ""}
 
         return _node
 
@@ -200,7 +206,7 @@ class RuminexMemory:
             {
                 "type": "function",
                 "function": {
-                    "name": "ruminex_recall",
+                    "name": "ruminex_search",
                     "description": "Search grounded Derived + Core agent memory ranked by accuracy.",
                     "parameters": {
                         "type": "object",
@@ -215,7 +221,7 @@ class RuminexMemory:
             {
                 "type": "function",
                 "function": {
-                    "name": "ruminex_remember",
+                    "name": "ruminex_ingest",
                     "description": "Persist a durable fact, policy, incident, or note into Ruminex Core.",
                     "parameters": {
                         "type": "object",
@@ -231,9 +237,9 @@ class RuminexMemory:
 
     def dispatch_tool(self, name: str, arguments: str | Mapping[str, Any]) -> str:
         args = json.loads(arguments) if isinstance(arguments, str) else dict(arguments)
-        if name == "ruminex_recall":
-            return self.recall_context(str(args["query"]), k=int(args.get("top_k", 10)))
-        if name == "ruminex_remember":
-            ver = self.remember(str(args["key"]), str(args["content"]))
+        if name in ("ruminex_search", "ruminex_recall"):
+            return self.search(str(args["query"]), k=int(args.get("top_k", 10)))
+        if name in ("ruminex_ingest", "ruminex_remember"):
+            ver = self.ingest(str(args["key"]), str(args["content"]))
             return json.dumps({"key": ver.key, "version_id": ver.version_id, "spans": ver.span_count})
         raise ValueError(f"unknown ruminex tool: {name}")

@@ -136,6 +136,20 @@ export class RuminexClient {
     });
   }
 
+  async ingest(
+    key: string,
+    content: string,
+    metadata: Record<string, string> = {},
+    bucket = this.defaultBucket,
+    indexNow = true,
+  ) {
+    return this.putObject(key, content, metadata, bucket, indexNow);
+  }
+
+  async search(opts: RecallOptions): Promise<RecallResponse> {
+    return this.recall(opts);
+  }
+
   async recall(opts: RecallOptions): Promise<RecallResponse> {
     return this.request<RecallResponse>("/v1/recall", {
       method: "POST",

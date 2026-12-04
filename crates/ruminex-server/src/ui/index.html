@@ -5843,8 +5843,8 @@
         python: `from ruminex import MemoryStore
 
 store = MemoryStore.connect("${origin}")
-res = store.recall(
-    query=${JSON.stringify(q)},
+res = store.search(
+    ${JSON.stringify(q)},
     bucket=${JSON.stringify(b)},
     tier_policy=${JSON.stringify(policy)},
     top_k=${k},
@@ -5948,8 +5948,8 @@ console.log(hits);`,
                   <div class="doc-step-title">Ingest files and recall with exact citations</div>
                   <p>Point Ruminex at any folder of PDFs, Word docs, spreadsheets, Markdown, or code — files stay in place with zero duplication.</p>
                   ${docCodeBlock([
-                    { label: 'CLI', code: `ruminex ingest-folder ./docs\nruminex recall "refund policy window" --hydrate` },
-                    { label: 'Python', code: `from ruminex import MemoryStore\n\nstore = MemoryStore.connect("${origin}")\njob = store.ingest_source("./docs", bucket="${bucket}")\nprint(f"Indexed {job.succeeded_count} files ({job.chunks_created} chunks)")\n\nres = store.recall("refund policy window", bucket="${bucket}", hydrate_evidence=True)\nfor hit in res.hits:\n    print(f"[{hit.tier}] {hit.score:.0%} — {hit.text}")` },
+                    { label: 'CLI', code: `ruminex ingest-folder ./docs\nruminex search "refund policy window" --hydrate` },
+                    { label: 'Python', code: `from ruminex import MemoryStore\n\nstore = MemoryStore.connect("${origin}")\njob = store.ingest_source("./docs", bucket="${bucket}")\nprint(f"Indexed {job.succeeded_count} files ({job.chunks_created} chunks)")\n\nres = store.search("refund policy window", bucket="${bucket}", hydrate_evidence=True)\nfor hit in res.hits:\n    print(f"[{hit.tier}] {hit.score:.0%} — {hit.text}")` },
                     { label: 'curl', code: `curl -s ${origin}/v1/recall \\\n  -H "Content-Type: application/json" \\\n  -d '{"bucket":"${bucket}","query":"refund policy window","tier_policy":"blended","top_k":8,"hydrate_evidence":true}'` },
                   ])}
                 </div>
@@ -6184,8 +6184,8 @@ console.log(hits);`,
             <h3>Embedded vs Remote Client</h3>
             <p>Install via <code>pip install ruminex</code>. Both <code>MemoryStore.open_or_create()</code> (embedded Rust engine in your Python process) and <code>MemoryStore.connect()</code> (HTTP client to <code>ruminex serve</code>) share the same ergonomic API.</p>
             ${docCodeBlock([
-              { label: 'Embedded (Local)', code: `from ruminex import MemoryStore\n\n# Zero network overhead — runs native Rust directly inside Python\nstore = MemoryStore.open_or_create("./ruminex_store")\n\n# 1. Ingest a document or an entire folder\nstore.put_object("default", "policies/refunds.md", b"Refunds are allowed within 30 days.")\njob = store.ingest_source("./docs", bucket="default", storage_mode="reference")\n\n# 2. Hybrid recall (BM25 + Vector + Graph)\nres = store.recall(\n    query="What is the refund window?",\n    bucket="default",\n    tier_policy="blended",\n    top_k=5,\n    hydrate_evidence=True,\n)\nfor hit in res.hits:\n    print(f"[{hit.tier}] {hit.score:.2f} {hit.text}")` },
-              { label: 'Remote Server', code: `from ruminex import MemoryStore\n\n# Connect to a running \`ruminex serve\` instance (multi-writer safe)\nstore = MemoryStore.connect("${origin}", token=None)\n\nres = store.recall(\n    query="deployment rollback checklist",\n    bucket="${bucket}",\n    top_k=8,\n    hydrate_evidence=True,\n)\nfor hit in res.hits:\n    print(hit.title, "->", hit.text)` },
+              { label: 'Embedded (Local)', code: `from ruminex import MemoryStore\nfrom ruminex.integrations import RuminexMemory\n\n# Zero network overhead — runs native Rust directly inside Python\nstore = MemoryStore.open("./ruminex_store")\n\n# 1. Ingest a document or an entire folder\nstore.ingest("policies/refunds.md", "Refunds are allowed within 30 days.")\njob = store.ingest_source("./docs", bucket="default", storage_mode="reference")\n\n# 2. Hybrid search (BM25 + Vector + Graph)\nres = store.search("What is the refund window?", bucket="default", top_k=5)\nfor hit in res.hits:\n    print(f"[{hit.tier}] {hit.score:.2f} {hit.text}")\n\n# 3. Drop-in Agent Adapter (LangGraph / OpenAI / LangChain)\nmem = RuminexMemory(store, agent_id="sre-bot")\nmem.ingest("policies/sla.md", "# SLA\\n\\nP1 incidents require 5-minute acknowledgement.")\ncontext = mem.search("P1 acknowledgement SLA", k=10)` },
+              { label: 'Remote Server', code: `from ruminex import MemoryStore\n\n# Connect to a running \`ruminex serve\` instance (multi-writer safe)\nstore = MemoryStore.connect("${origin}", token=None)\n\nres = store.search(\n    "deployment rollback checklist",\n    bucket="${bucket}",\n    top_k=8,\n    hydrate_evidence=True,\n)\nfor hit in res.hits:\n    print(hit.title, "->", hit.text)` },
               { label: 'Distill & Jobs', code: `# Run a Distill pass and inspect recent jobs\nrun = store.distill(bucket="${bucket}", retire_unused=True)\nprint(f"Promoted {run.promoted_count}, shed {run.shed_count}")\n\nfor job in store.list_jobs(limit=10):\n    print(job.job_id, job.kind, job.status, job.summary)` },
             ])}
           `,
@@ -6199,7 +6199,7 @@ console.log(hits);`,
           body: () => `
             <h3>Zero-Dependency TypeScript / Fetch</h3>
             ${docCodeBlock([
-              { label: 'Recall', code: `const BASE = "${origin}";\n\nexport async function recallMemory(query: string, bucket = "${bucket}") {\n  const res = await fetch(\`\${BASE}/v1/recall\`, {\n    method: "POST",\n    headers: {\n      "Content-Type": "application/json",\n      // "Authorization": "Bearer YOUR_TOKEN",\n    },\n    body: JSON.stringify({\n      bucket,\n      query,\n      tier_policy: "blended",\n      top_k: 8,\n      hydrate_evidence: true,\n    }),\n  });\n  if (!res.ok) throw new Error(await res.text());\n  return res.json();\n}` },
+              { label: 'Search', code: `const BASE = "${origin}";\n\nexport async function searchMemory(query: string, bucket = "${bucket}") {\n  const res = await fetch(\`\${BASE}/v1/recall\`, {\n    method: "POST",\n    headers: {\n      "Content-Type": "application/json",\n      // "Authorization": "Bearer YOUR_TOKEN",\n    },\n    body: JSON.stringify({\n      bucket,\n      query,\n      tier_policy: "blended",\n      top_k: 8,\n      hydrate_evidence: true,\n    }),\n  });\n  if (!res.ok) throw new Error(await res.text());\n  return res.json();\n}` },
               { label: 'Ingest & Subscribe SSE', code: `// Register & sync a local or cloud data source\nawait fetch("${origin}/v1/sources", {\n  method: "POST",\n  headers: { "Content-Type": "application/json" },\n  body: JSON.stringify({\n    bucket: "${bucket}",\n    name: "Docs",\n    source_uri: "./docs",\n    storage_mode: "reference",\n    watch_enabled: true,\n    sync_now: true,\n  }),\n});\n\n// Stream live job & recall events\nconst events = new EventSource("${origin}/v1/events");\nevents.addEventListener("job_log", (e) => console.log(JSON.parse(e.data)));` },
             ])}
           `,
@@ -6262,10 +6262,12 @@ console.log(hits);`,
               <table class="doc-table">
                 <thead><tr><th>Tool</th><th>Purpose</th></tr></thead>
                 <tbody>
-                  <tr><td><code>memory_recall</code></td><td>Hybrid BM25 + vector + graph recall with exact Core citations.</td></tr>
-                  <tr><td><code>memory_remember</code></td><td>Store a new fact, preference, or document directly into memory.</td></tr>
-                  <tr><td><code>memory_expand</code></td><td>Read surrounding context chunks around any cited span.</td></tr>
-                  <tr><td><code>memory_stats</code></td><td>Inspect store health, bucket counts, and current epoch.</td></tr>
+                  <tr><td><code>ruminex_recall</code></td><td>Hybrid BM25 + vector + graph search with exact Core citations (also accepts <code>ruminex_search</code>).</td></tr>
+                  <tr><td><code>ruminex_ingest</code></td><td>Store a new fact, policy, runbook, or document directly into Core memory.</td></tr>
+                  <tr><td><code>ruminex_distill</code></td><td>Synthesize hot Core chunks into Derived statements and optionally prune stale leaves.</td></tr>
+                  <tr><td><code>ruminex_expand_context</code></td><td>Read surrounding Core chunks around any cited span.</td></tr>
+                  <tr><td><code>ruminex_neighbors</code></td><td>Traverse +1 hop related memories and co-occurring chunks in the memory graph.</td></tr>
+                  <tr><td><code>ruminex_stats</code></td><td>Inspect store health, bucket counts, and current epoch.</td></tr>
                 </tbody>
               </table>
             </div>

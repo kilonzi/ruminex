@@ -227,7 +227,7 @@ fn dispatch_tool(
         .unwrap_or(default_bucket);
 
     match tool_name {
-        "ruminex_recall" => {
+        "ruminex_recall" | "ruminex_search" => {
             let query = args
                 .get("query")
                 .and_then(|v| v.as_str())

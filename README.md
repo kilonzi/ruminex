@@ -150,8 +150,8 @@ store = MemoryStore.open("./ruminex_store")
 mem = RuminexMemory(store, agent_id="sre-bot")
 
 # Ingest & Blended Search (k=10 default)
-mem.remember("policies/sla.md", "# SLA\n\nP1 incidents require 5-minute acknowledgement.")
-context = mem.recall_context("P1 acknowledgement SLA", k=10)
+mem.ingest("policies/sla.md", "# SLA\n\nP1 incidents require 5-minute acknowledgement.")
+context = mem.search("P1 acknowledgement SLA", k=10)
 
 # Drop-in LangGraph node, LangChain/LlamaIndex retriever, or OpenAI tool schemas
 langgraph_node = mem.as_langgraph_node()
@@ -164,7 +164,7 @@ openai_tools = mem.as_openai_tools()
 import { RuminexClient } from "@ruminex/client";
 
 const client = new RuminexClient({ baseUrl: "http://127.0.0.1:7420" });
-const res = await client.recall({ query: "refund window", tier_policy: "blended", top_k: 10 });
+const res = await client.search({ query: "refund window", tier_policy: "blended", top_k: 10 });
 console.log(res.hits, res.deduped_core_count);
 ```
 

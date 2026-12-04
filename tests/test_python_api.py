@@ -375,8 +375,13 @@ def test_python_agent_integrations_langgraph_openai_retriever(tmp_path: Path) ->
     from ruminex.integrations import RuminexMemory
 
     store = MemoryStore.open(tmp_path / "integrations_store")
+    # Verify MemoryStore.ingest / store / search aliases
+    store.ingest("policies/direct.md", "Direct store ingest works cleanly.")
+    direct_res = store.search("direct store ingest", top_k=5)
+    assert any("Direct store ingest" in h.text for h in direct_res.hits)
+
     mem = RuminexMemory(store, agent_id="sre-bot", user_id="alice")
-    mem.remember("policies/sla.md", "# SLA\n\nP1 incidents must be acknowledged within 5 minutes.")
+    mem.ingest("policies/sla.md", "# SLA\n\nP1 incidents must be acknowledged within 5 minutes.")
     mem.save_turn(
         "sess-1",
         "What is our P1 acknowledgement SLA?",
@@ -384,8 +389,10 @@ def test_python_agent_integrations_langgraph_openai_retriever(tmp_path: Path) ->
         auto_distill=True,
     )
 
-    ctx = mem.recall_context("P1 acknowledgement 5 minutes", k=10)
+    ctx = mem.search("P1 acknowledgement 5 minutes", k=10)
     assert "5 minutes" in ctx
+    # Backwards-compatible aliases continue to work
+    assert "5 minutes" in mem.recall_context("P1 acknowledgement 5 minutes", k=10)
 
     docs = mem.as_retriever(top_k=5).invoke("P1 acknowledgement SLA")
     assert len(docs) >= 1
@@ -397,6 +404,11 @@ def test_python_agent_integrations_langgraph_openai_retriever(tmp_path: Path) ->
 
     tools = mem.as_openai_tools()
     assert len(tools) == 2
+    assert tools[0]["function"]["name"] == "ruminex_search"
+    assert tools[1]["function"]["name"] == "ruminex_ingest"
+    searched = mem.dispatch_tool("ruminex_search", {"query": "P1 acknowledgement SLA", "top_k": 5})
+    assert "5 minutes" in searched
+    # Legacy tool name alias also works
     recalled = mem.dispatch_tool("ruminex_recall", {"query": "P1 acknowledgement SLA", "top_k": 5})
     assert "5 minutes" in recalled
 

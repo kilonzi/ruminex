@@ -303,7 +303,8 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Execute tiered hybrid recall
+    /// Execute tiered hybrid search / recall
+    #[command(visible_alias = "search")]
     Recall {
         #[arg(long, default_value_os_t = default_store_path())]
         path: PathBuf,
@@ -577,7 +578,8 @@ fn execute(cli: Cli) -> Result<(), String> {
                 println!();
                 println!("  6. Python SDK:");
                 println!("     from ruminex import MemoryStore");
-                println!("     store = MemoryStore.open_or_create({:?})", path.display().to_string());
+                println!("     store = MemoryStore.open({:?})", path.display().to_string());
+                println!("     res = store.search(\"refund policy\")");
                 println!();
             }
             Ok(())

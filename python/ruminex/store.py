@@ -122,13 +122,13 @@ class MemoryStore:
         self._http = http
 
     @classmethod
-    def init(cls, path: str | Path) -> MemoryStore:
+    def init(cls, path: str | Path = "./ruminex_store") -> MemoryStore:
         return cls(native=_NativeStore.init(str(Path(path))))
 
     @classmethod
     def open(
         cls,
-        path: str | Path,
+        path: str | Path = "./ruminex_store",
         *,
         create_if_missing: bool = True,
         embedder: EmbedderSpec | None = None,
@@ -160,6 +160,23 @@ class MemoryStore:
                 embedder_name,
                 embedding_dim,
             )
+        )
+
+    @classmethod
+    def open_or_create(
+        cls,
+        path: str | Path = "./ruminex_store",
+        *,
+        embedder: EmbedderSpec | None = None,
+        embedding_dim: int | None = None,
+        embedder_name: str | None = None,
+    ) -> MemoryStore:
+        return cls.open(
+            path,
+            create_if_missing=True,
+            embedder=embedder,
+            embedding_dim=embedding_dim,
+            embedder_name=embedder_name,
         )
 
     def embedder_info(self) -> EmbedderInfo:
@@ -243,6 +260,26 @@ class MemoryStore:
         assert self._native is not None
         res_json = self._native.put_object(bucket, key, raw, json.dumps(meta_dict), index_now)
         return ObjectVersion.from_dict(json.loads(res_json))
+
+    def ingest(
+        self,
+        key: str,
+        data: bytes | str,
+        *,
+        bucket: str = "default",
+        metadata: Mapping[str, str] | None = None,
+        index_now: bool = True,
+    ) -> ObjectVersion:
+        """Ingest a document or fact into Core storage (ergonomic alias for `put_object`)."""
+        return self.put_object(
+            bucket=bucket,
+            key=key,
+            data=data,
+            metadata=metadata,
+            index_now=index_now,
+        )
+
+    store = ingest
 
     def delete_object(self, bucket: str, key: str) -> tuple[str, int]:
         if self._http is not None:
@@ -349,6 +386,34 @@ class MemoryStore:
         assert self._native is not None
         res_json = self._native.recall(json.dumps(payload))
         return RecallResult.from_dict(json.loads(res_json))
+
+    def search(
+        self,
+        query: str,
+        *,
+        bucket: str = "default",
+        filters: Mapping[str, str] | None = None,
+        tier_policy: TierPolicy = "blended",
+        min_confidence: float = 0.75,
+        top_k: int = 10,
+        exact: bool = False,
+        hydrate_evidence: bool = True,
+        log_replay: bool = False,
+        at_epoch: int | None = None,
+    ) -> RecallResult:
+        """Execute hybrid BM25 + vector + graph search (ergonomic alias for `recall`)."""
+        return self.recall(
+            query=query,
+            bucket=bucket,
+            filters=filters,
+            tier_policy=tier_policy,
+            min_confidence=min_confidence,
+            top_k=top_k,
+            exact=exact,
+            hydrate_evidence=hydrate_evidence,
+            log_replay=log_replay,
+            at_epoch=at_epoch,
+        )
 
     def register_schema(
         self,
