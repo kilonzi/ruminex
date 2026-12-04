@@ -1,8 +1,7 @@
-name: Build & Publish
+name: Release
 
 on:
   push:
-    branches: [main]
     tags:
       - "v*"
   workflow_dispatch:
@@ -27,7 +26,7 @@ jobs:
           - os: macos-14
             target: aarch64-apple-darwin
             asset: ruminex-macos-arm64.tar.gz
-          - os: macos-13
+          - os: macos-14
             target: x86_64-apple-darwin
             asset: ruminex-macos-x86_64.tar.gz
     runs-on: ${{ matrix.os }}
@@ -101,13 +100,27 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      - name: Publish GitHub Release (versioned tag or rolling main build)
+      - name: Publish GitHub Release with auto-generated release notes
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'Latest main build' }}
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
-          make_latest: ${{ startsWith(github.ref, 'refs/tags/') && 'true' || 'false' }}
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ## Install Ruminex ${{ github.ref_name }}
+
+            **Python (`pip`):**
+            ```bash
+            pip install ruminex
+            # or directly from this release:
+            pip install "git+https://github.com/kilonzi/ruminex.git@${{ github.ref_name }}"
+            ```
+
+            **Docker (GHCR):**
+            ```bash
+            docker run -p 7420:7420 -v $(pwd)/data:/data ghcr.io/kilonzi/ruminex:${{ github.ref_name }}
+            ```
+
+            **Prebuilt CLI Binary:** Download `ruminex-macos-arm64.tar.gz`, `ruminex-macos-x86_64.tar.gz`, or `ruminex-linux-x86_64.tar.gz` below.
           files: release-assets/*
 
   publish-pypi:
@@ -127,7 +140,7 @@ jobs:
           TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
         run: |
           if [ -z "$TWINE_PASSWORD" ]; then
-            echo "PYPI_API_TOKEN not set — wheels & sdist built and attached to GitHub Release. Add PYPI_API_TOKEN in repo secrets to auto-publish to PyPI."
+            echo "PYPI_API_TOKEN not set — wheels & sdist attached to GitHub Release. Add PYPI_API_TOKEN in repo secrets to auto-publish to PyPI."
             exit 0
           fi
           python -m pip install --upgrade twine
@@ -150,7 +163,7 @@ jobs:
           push: true
           tags: |
             ghcr.io/kilonzi/ruminex:latest
-            ghcr.io/kilonzi/ruminex:${{ github.sha }}
+            ghcr.io/kilonzi/ruminex:${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

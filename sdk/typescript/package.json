@@ -1,6 +1,6 @@
 {
   "name": "@ruminex/client",
-  "version": "0.1.0",
+  "version": "1.2.3",
   "description": "TypeScript/JavaScript client for Ruminex — local-first Rust agentic memory & hybrid retrieval engine",
   "type": "module",
   "main": "./dist/index.js",

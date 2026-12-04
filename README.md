@@ -7,10 +7,11 @@
 *Fast AI-distilled Atomic Statements (`Derived`) grounded by exact byte offsets in immutable BLAKE3 storage (`Core`) — with a single binary, native MCP server, memory proxy, Python & TypeScript SDKs, and an embedded Nordic workbench UI.*
 
 [![CI](https://github.com/kilonzi/ruminex/actions/workflows/ci.yml/badge.svg)](https://github.com/kilonzi/ruminex/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-1F4F43.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.85+-orange.svg)](Cargo.toml)
+[![Release](https://img.shields.io/badge/release-v1.2.3-059669.svg)](https://github.com/kilonzi/ruminex/releases/tag/v1.2.3)
+[![License](https://img.shields.io/badge/license-Apache--2.0-2563EB.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-1.89+-orange.svg)](Cargo.toml)
 [![Python](https://img.shields.io/badge/python-3.10+-344B63.svg)](pyproject.toml)
-[![MCP](https://img.shields.io/badge/MCP-stdio%20ready-277682.svg)](#2-plug-into-claude-code--cursor--windsurf-mcp)
+[![MCP](https://img.shields.io/badge/MCP-stdio%20ready-0891B2.svg)](#2-plug-into-claude-code--cursor--windsurf-mcp)
 
 <br />
 
@@ -66,22 +67,58 @@ Raw Docs / Code / HTML / CSV / Episodes
 
 ---
 
-## 60-Second Quick Start
+## Install & Setup Guide (`v1.2.3`)
 
-### 1. Build & Launch Server + Nordic Workbench UI
+### Step 1: Install Ruminex
+
+**Option A — Python (`pip`, includes both the `ruminex` CLI and Python SDK):**
+```bash
+# From PyPI
+pip install ruminex
+
+# Or install directly from the v1.2.3 GitHub Release tag
+pip install "git+https://github.com/kilonzi/ruminex.git@v1.2.3"
+```
+
+**Option B — Docker (GHCR, zero local build):**
+```bash
+docker run -p 7420:7420 -v $(pwd)/data:/data ghcr.io/kilonzi/ruminex:v1.2.3
+```
+
+**Option C — Prebuilt Single Binary (macOS / Linux):**
+Download `ruminex-macos-arm64.tar.gz`, `ruminex-macos-x86_64.tar.gz`, or `ruminex-linux-x86_64.tar.gz` from [GitHub Releases](https://github.com/kilonzi/ruminex/releases/latest), extract it onto your `PATH`, or build from source:
 ```bash
 cargo build --release -p ruminex-cli
-./target/release/ruminex serve --path ./ruminex_store --bind 127.0.0.1:7420 --workers 4 --ui true
 ```
-Open **`http://127.0.0.1:7420`** (or click **Load Sample Memory** on an empty store to explore immediately).
 
-**Docker:**
+### Step 2: Configure Your AI Distill Provider (Optional — Works Offline Too)
+
+By default Ruminex works 100% offline with zero API keys. To extract rich AI Atomic Statements during Distill, create a `.env` file (or copy [`.env.example`](.env.example)):
+
 ```bash
-docker build -t ruminex .
-docker run -p 7420:7420 -v $(pwd)/data:/data ruminex
+# Option 1: Local Ollama (100% private & free)
+ollama pull llama3.2:latest
+cat << 'EOF' > .env
+RUMINEX_EXTRACTOR_PROVIDER=ollama
+RUMINEX_EXTRACTOR_MODEL=llama3.2:latest
+RUMINEX_EXTRACTOR_BASE_URL=http://127.0.0.1:11434/v1
+EOF
+
+# Option 2: OpenAI / Anthropic / Gemini
+# RUMINEX_EXTRACTOR_PROVIDER=openai      # + OPENAI_API_KEY=...
+# RUMINEX_EXTRACTOR_PROVIDER=anthropic   # + ANTHROPIC_API_KEY=...
+# RUMINEX_EXTRACTOR_PROVIDER=gemini      # + GEMINI_API_KEY=...
 ```
 
-### 2. Plug into Claude Code / Cursor / Windsurf (MCP)
+### Step 3: Start the Server & Open the Workbench UI
+```bash
+ruminex serve --path ./ruminex_store --bind 127.0.0.1:7420 --workers 4 --ui true
+```
+Open **`http://127.0.0.1:7420`** in your browser. On a fresh store, click **Load Sample Memory** on Overview to seed runbooks, incidents, and billing policies immediately.
+
+### Step 4: Connect Your Agents
+
+#### 1. Plug into Claude Code / Cursor / Windsurf (MCP)
 Add to your MCP config (`claude_desktop_config.json` / `.cursor/mcp.json`):
 ```json
 {
