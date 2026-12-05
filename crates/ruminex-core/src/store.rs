@@ -695,19 +695,21 @@ impl MemoryStore {
             }
 
             let content_hash = blake3::hash(&data).to_hex().to_string();
-            if let Ok(Some(prev)) = self.catalog.get_latest_version_record_opt(&req.bucket, &entry.key) {
-                let source_matches = req.source_id.is_none() || prev.source_id == req.source_id;
-                if prev.content_hash == content_hash && prev.deleted_epoch.is_none() && source_matches {
-                    unchanged_count += 1;
-                    items.push(JobItemOutcome {
-                        key: entry.key,
-                        source_uri: Some(entry.source_uri),
-                        status: JobItemStatus::Unchanged,
-                        chunks_created: 0,
-                        byte_len: data.len() as u64,
-                        error: None,
-                    });
-                    continue;
+            if !req.force_reingest {
+                if let Ok(Some(prev)) = self.catalog.get_latest_version_record_opt(&req.bucket, &entry.key) {
+                    let source_matches = req.source_id.is_none() || prev.source_id == req.source_id;
+                    if prev.content_hash == content_hash && prev.deleted_epoch.is_none() && source_matches {
+                        unchanged_count += 1;
+                        items.push(JobItemOutcome {
+                            key: entry.key,
+                            source_uri: Some(entry.source_uri),
+                            status: JobItemStatus::Unchanged,
+                            chunks_created: 0,
+                            byte_len: data.len() as u64,
+                            error: None,
+                        });
+                        continue;
+                    }
                 }
             }
 
@@ -1052,6 +1054,14 @@ impl MemoryStore {
     }
 
     pub fn sync_data_source(&self, source_id: &str) -> Result<JobRecord> {
+        self.sync_data_source_with_options(source_id, false)
+    }
+
+    pub fn sync_data_source_with_options(
+        &self,
+        source_id: &str,
+        force_reingest: bool,
+    ) -> Result<JobRecord> {
         let ds = self.catalog.get_data_source(source_id)?;
         self.ingest_source(IngestSourceRequest {
             source_uri: ds.source_uri,
@@ -1066,6 +1076,7 @@ impl MemoryStore {
             max_file_bytes: None,
             extract_archives: ds.extract_archives,
             enable_vision_ocr: ds.enable_vision_ocr,
+            force_reingest,
         })
     }
 
@@ -1841,12 +1852,81 @@ impl MemoryStore {
         Ok(cfg.to_info_with_source(&src))
     }
 
-    pub fn set_extractor_config(&self, cfg: ExtractorConfig) -> Result<ExtractorInfo> {
+    pub fn set_extractor_config(&self, mut cfg: ExtractorConfig) -> Result<ExtractorInfo> {
+        // Preserve previously stored API key if caller edited prompts/tuning without re-typing key
+        let incoming_key_empty = cfg
+            .api_key
+            .as_deref()
+            .map(|k| k.trim().is_empty())
+            .unwrap_or(true);
+        if incoming_key_empty && cfg.normalized_provider() != "local" {
+            if let Ok(prev) = self.catalog.get_extractor_config() {
+                if prev.normalized_provider() == cfg.normalized_provider()
+                    && prev.resolved_base_url() == cfg.resolved_base_url()
+                {
+                    cfg.api_key = prev.api_key;
+                }
+            }
+        }
         // Validate config before persisting
         let _ = build_knowledge_extractor(&cfg)?;
         let _guard = self.write_lock.lock();
         self.catalog.set_extractor_config(&cfg)?;
-        Ok(cfg.to_info())
+        Ok(cfg.to_info_with_source("store"))
+    }
+
+    /// Tests an unsaved or active `ExtractorConfig` with a lightweight live probe.
+    pub fn test_extractor_config(&self, mut cfg: ExtractorConfig) -> Result<serde_json::Value> {
+        let incoming_key_empty = cfg
+            .api_key
+            .as_deref()
+            .map(|k| k.trim().is_empty())
+            .unwrap_or(true);
+        if incoming_key_empty && cfg.normalized_provider() != "local" {
+            if let Ok((prev, _)) = self.effective_extractor_config() {
+                if prev.normalized_provider() == cfg.normalized_provider()
+                    && prev.resolved_base_url() == cfg.resolved_base_url()
+                {
+                    cfg.api_key = prev.api_key;
+                }
+            }
+        }
+        let start = Instant::now();
+        if cfg.normalized_provider() == "local" {
+            return Ok(serde_json::json!({
+                "ok": true,
+                "provider": "local",
+                "model": "local-knowledge-v1",
+                "latency_ms": start.elapsed().as_millis() as u64,
+                "preview": "Offline deterministic extractor ready (0 API calls)"
+            }));
+        }
+        let llm = crate::ruminate::HttpLlmKnowledgeExtractor::from_config(&cfg)?;
+        let reply = llm.test_connection()?;
+        Ok(serde_json::json!({
+            "ok": true,
+            "provider": cfg.normalized_provider(),
+            "model": cfg.resolved_model().unwrap_or_default(),
+            "base_url": cfg.resolved_base_url().unwrap_or_default(),
+            "latency_ms": start.elapsed().as_millis() as u64,
+            "preview": reply.chars().take(120).collect::<String>()
+        }))
+    }
+
+    /// Tests an unsaved or active `EmbedderConfig` by embedding a short probe string.
+    pub fn test_embedder_config(
+        &self,
+        cfg: &crate::embedder::EmbedderConfig,
+    ) -> Result<serde_json::Value> {
+        let start = Instant::now();
+        let emb = cfg.build()?;
+        let vec = emb.embed("ruminex semantic embedding connectivity probe")?;
+        Ok(serde_json::json!({
+            "ok": true,
+            "name": emb.name(),
+            "dim": vec.len(),
+            "latency_ms": start.elapsed().as_millis() as u64
+        }))
     }
 
     /// Runs a full Distill cycle (extract knowledge from high-value Core hits into Derived,

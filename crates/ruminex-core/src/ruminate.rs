@@ -411,6 +411,10 @@ pub struct HttpLlmKnowledgeExtractor {
     model: String,
     api_key: Option<String>,
     display_name: String,
+    system_prompt: String,
+    temperature: f32,
+    max_input_chars: usize,
+    timeout_secs: u64,
 }
 
 #[derive(Deserialize)]
@@ -493,17 +497,24 @@ impl HttpLlmKnowledgeExtractor {
             display_name,
             model,
             api_key: cfg.api_key.clone(),
+            system_prompt: cfg.effective_system_prompt().to_string(),
+            temperature: cfg.effective_temperature(),
+            max_input_chars: cfg.effective_max_input_chars(),
+            timeout_secs: cfg.effective_timeout_secs(),
         })
     }
 
+    pub fn test_connection(&self) -> Result<String> {
+        self.invoke_json_prompt(
+            "Respond strictly with JSON: {\"status\": \"ok\"}",
+            "Connectivity test from Ruminex. Return {\"status\": \"ok\"}.",
+        )
+    }
+
     fn invoke_json_prompt(&self, system_prompt: &str, user_prompt: &str) -> Result<String> {
-        let max_chars: usize = std::env::var("RUMINEX_EXTRACTOR_MAX_INPUT_CHARS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .filter(|&n| n >= 500)
-            .unwrap_or(6000);
+        let max_chars = self.max_input_chars.clamp(500, 64_000);
         let bounded_user = truncate_clean(user_prompt, max_chars);
-        let timeout = std::time::Duration::from_secs(60);
+        let timeout = std::time::Duration::from_secs(self.timeout_secs.clamp(5, 300));
 
         let mut last_err: Option<RuminexError> = None;
         for attempt in 0..3u32 {
@@ -523,7 +534,7 @@ impl HttpLlmKnowledgeExtractor {
                 let payload = serde_json::json!({
                     "model": self.model,
                     "max_tokens": 1024,
-                    "temperature": 0.1,
+                    "temperature": self.temperature,
                     "system": system_prompt,
                     "messages": [
                         { "role": "user", "content": bounded_user }
@@ -556,7 +567,7 @@ impl HttpLlmKnowledgeExtractor {
                 }
                 let payload = serde_json::json!({
                     "model": self.model,
-                    "temperature": 0.1,
+                    "temperature": self.temperature,
                     "response_format": { "type": "json_object" },
                     "messages": [
                         { "role": "system", "content": system_prompt },
@@ -777,7 +788,7 @@ impl HttpLlmKnowledgeExtractor {
                 .join("\n")
         };
 
-        let system_prompt = "You are a memory distillation engine for an AI agent. Extract 1 to 3 crisp, self-contained Atomic Knowledge Statements from the provided Core chunks. Rewrite each statement into clear, standalone canonical prose while strictly preserving exact numbers, thresholds, dates, names, and conditions from the source. Never invent facts. Give each statement a short 2 to 5 word noun-phrase title (NOT the full sentence). Pick the most accurate kind: policy (rules/billing/refunds/SLAs), incident (INC-xxx outages/root causes/mitigations), procedure (runbooks/escalation steps), architecture (system/storage/server design), or fact. ONLY include an existing statement ID in supersedes_ids if the new statement directly contradicts or updates a number, rule, or fact in that existing statement (never supersede a statement that says the same thing). List meaningfully related existing IDs in relates_to_ids. Respond ONLY with strict JSON: {\"statements\": [{\"title\": \"2-5 word noun title\", \"statement\": \"One standalone factual sentence.\", \"kind\": \"fact|policy|procedure|incident|architecture\", \"entities\": [\"entity\"], \"topics\": [\"topic\"], \"source_index\": 0, \"supersedes_ids\": [], \"relates_to_ids\": []}]}";
+        let system_prompt = self.system_prompt.as_str();
 
         let user_prompt = format!(
             "Recent agent queries: {query_block}\n\nExisting Derived statements:\n{existing_block}\n\nCore chunks to distill:\n{source_block}"

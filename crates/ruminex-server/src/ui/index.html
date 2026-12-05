@@ -1462,6 +1462,138 @@
       margin-bottom: 14px;
     }
     .ollama-banner.visible { display: flex; }
+
+    /* Advanced AI Studio & Prompt Editor (Settings -> AI & API Keys) */
+    .ai-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .ai-status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+    }
+    .ai-status-chip.live {
+      background: var(--derived-soft);
+      border-color: rgba(5, 150, 105, 0.28);
+      color: var(--derived);
+    }
+    .ai-preset-row {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .ai-preset-row .pill.active {
+      background: var(--derived-soft);
+      border-color: rgba(5, 150, 105, 0.35);
+      color: var(--derived);
+      font-weight: 600;
+    }
+    .ai-ollama-chips {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: var(--canvas);
+      border: 1px dashed var(--border);
+      margin-bottom: 10px;
+      font-size: 11.5px;
+    }
+    .ai-ollama-chips.visible { display: flex; }
+    .ai-tuning-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-soft);
+    }
+    .ai-card-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-soft);
+    }
+    .ai-test-result {
+      margin-top: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      padding: 8px 10px;
+      border-radius: 8px;
+      display: none;
+    }
+    .ai-test-result.ok {
+      display: block;
+      background: var(--derived-soft);
+      border: 1px solid rgba(5, 150, 105, 0.25);
+      color: var(--derived);
+    }
+    .ai-test-result.err {
+      display: block;
+      background: rgba(220, 38, 38, 0.08);
+      border: 1px solid rgba(220, 38, 38, 0.25);
+      color: var(--danger);
+    }
+    .ai-prompt-area {
+      width: 100%;
+      min-height: 138px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.58;
+      padding: 12px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--canvas);
+      color: var(--ink);
+      resize: vertical;
+      box-sizing: border-box;
+    }
+    .ai-prompt-area:focus {
+      outline: none;
+      border-color: var(--derived);
+      box-shadow: 0 0 0 3px var(--derived-soft);
+    }
+    .ai-pipeline-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .ai-pipeline-tile {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 13px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--canvas);
+    }
+    .ai-pipeline-tile strong { font-size: 13px; color: var(--ink); display: block; margin-bottom: 3px; }
+    .ai-pipeline-tile p { font-size: 12px; color: var(--ink-2); margin: 0; line-height: 1.5; }
+    @media (max-width: 820px) {
+      .ai-tuning-grid, .ai-pipeline-grid { grid-template-columns: 1fr; }
+    }
     @media (max-width: 900px) {
       .docs-layout { grid-template-columns: 1fr; }
       .docs-sidebar { position: static; max-height: none; }
@@ -2201,7 +2333,7 @@
             </div>
           </div>
 
-          <!-- Settings Section 2: AI & API Keys (Extractor + Embedder) -->
+          <!-- Settings Section 2: AI & API Keys (AI Studio: Models, Prompts & Re-run Pipeline) -->
           <div class="settings-pane" id="settings-sec-ai">
             <div class="ollama-banner" id="ollama-discover-banner">
               <div>
@@ -2210,71 +2342,185 @@
               </div>
               <div style="display:flex; gap:8px; flex-wrap:wrap;" id="ollama-discover-actions"></div>
             </div>
-            <div class="settings-grid-2">
+
+            <div class="settings-grid-2" style="margin-bottom:14px;">
+              <!-- CARD 1: DISTILL & VISION LLM -->
               <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <div class="ai-card-head">
                   <div>
-                    <div style="font-size:14.5px; font-weight:600;">Distill Extractor</div>
-                    <div class="mono muted" id="ext-current-pill" style="font-size:11px;">local</div>
+                    <div style="font-size:15px; font-weight:700;">Distill &amp; Vision LLM</div>
+                    <div class="muted-2" style="font-size:12px;">Synthesizes Atomic Statements during Distill &amp; extracts text/captions from images.</div>
                   </div>
+                  <span class="ai-status-chip" id="ext-current-pill">local-knowledge-v1</span>
                 </div>
-                <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:12px;">
-                  <button class="pill" type="button" data-ext-preset="local">Local</button>
+
+                <div class="ai-preset-row" id="ext-preset-row">
+                  <button class="pill" type="button" data-ext-preset="local">Local (Offline)</button>
                   <button class="pill" type="button" data-ext-preset="ollama">Ollama</button>
                   <button class="pill" type="button" data-ext-preset="openai">OpenAI</button>
                   <button class="pill" type="button" data-ext-preset="anthropic">Anthropic</button>
                   <button class="pill" type="button" data-ext-preset="gemini">Gemini</button>
                 </div>
+
+                <div class="ai-ollama-chips" id="ext-ollama-chips"></div>
+
                 <div class="field" style="margin-bottom:8px;">
-                  <label>Kind</label>
+                  <label>Provider</label>
                   <select id="ext-kind">
-                    <option value="local">local (offline deterministic)</option>
-                    <option value="openai_compatible">openai_compatible (Ollama / OpenAI / Anthropic / Gemini)</option>
+                    <option value="local">local (offline deterministic — 0 API calls)</option>
+                    <option value="ollama">ollama (local OpenAI-compatible)</option>
+                    <option value="openai">openai (GPT-4o / GPT-4.1)</option>
+                    <option value="anthropic">anthropic (Claude Messages API)</option>
+                    <option value="gemini">gemini (Google Gemini OpenAI-compatible)</option>
+                    <option value="openai_compatible">openai_compatible (vLLM / Groq / OpenRouter / Custom)</option>
                   </select>
                 </div>
+
                 <div id="ext-http-fields">
                   <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="ext-url" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
                   <div class="form-row">
                     <div class="field"><label>Model</label><input id="ext-model" type="text" placeholder="llama3.2:latest" /></div>
-                    <div class="field"><label>API Key</label><input id="ext-key" type="password" placeholder="Optional for Ollama" /></div>
+                    <div class="field"><label>API Key <span class="mono muted" id="ext-key-hint" style="font-weight:400;"></span></label><input id="ext-key" type="password" placeholder="Optional for Ollama" /></div>
+                  </div>
+                  <div class="ai-tuning-grid">
+                    <div class="field"><label>Temperature</label><input id="ext-temp" type="number" min="0" max="1.5" step="0.05" value="0.1" /></div>
+                    <div class="field"><label>Max Input Chars</label><input id="ext-max-chars" type="number" min="500" max="64000" step="500" value="6000" /></div>
+                    <div class="field"><label>Timeout (sec)</label><input id="ext-timeout" type="number" min="5" max="300" step="5" value="60" /></div>
                   </div>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
-                  <span class="mono muted" id="ext-status" style="font-size:11.5px;"></span>
-                  <button class="pill primary" id="ext-apply-btn">Save Extractor</button>
+
+                <div class="ai-card-foot">
+                  <button class="pill" type="button" id="ext-test-btn">Test Connection</button>
+                  <div style="display:flex; align-items:center; gap:8px;">
+                    <span class="mono muted" id="ext-status" style="font-size:11.5px;"></span>
+                    <button class="pill primary" type="button" id="ext-apply-btn">Save Extractor</button>
+                  </div>
+                </div>
+                <div class="ai-test-result" id="ext-test-result"></div>
+              </div>
+
+              <!-- CARD 2: VECTOR EMBEDDER -->
+              <div class="card">
+                <div class="ai-card-head">
+                  <div>
+                    <div style="font-size:15px; font-weight:700;">Vector Embedder</div>
+                    <div class="muted-2" style="font-size:12px;">Powers dense semantic recall &amp; nearest-neighbor grouping in Core + Derived.</div>
+                  </div>
+                  <span class="ai-status-chip" id="embedder-pill">local-v1 · 256d</span>
+                </div>
+
+                <div class="seg" style="margin-bottom:12px;">
+                  <button type="button" id="emb-tab-local" class="active">Local (Offline)</button>
+                  <button type="button" id="emb-tab-http">OpenAI / Ollama</button>
+                </div>
+
+                <div id="emb-local-fields">
+                  <div class="field" style="margin-bottom:12px;"><label>Dimensions</label><input id="emb-dim" type="number" min="32" max="4096" step="32" value="256" /></div>
+                  <div class="muted-2" style="font-size:12px; line-height:1.55;">Built-in zero-dependency deterministic feature-hash embedder. Switch to <strong>OpenAI / Ollama</strong> for true neural semantic similarity (e.g. <code>nomic-embed-text</code> or <code>text-embedding-3-small</code>).</div>
+                </div>
+
+                <div id="emb-http-fields" style="display:none;">
+                  <div class="ai-preset-row">
+                    <button class="pill" id="emb-preset-ollama" type="button">Ollama nomic-embed-text</button>
+                    <button class="pill" id="emb-preset-openai" type="button">OpenAI 3-small</button>
+                    <button class="pill" id="emb-preset-openai-lg" type="button">OpenAI 3-large</button>
+                  </div>
+                  <div class="ai-ollama-chips" id="emb-ollama-chips"></div>
+                  <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="emb-url" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
+                  <div class="form-row" style="margin-bottom:8px;">
+                    <div class="field"><label>Model</label><input id="emb-model" type="text" placeholder="nomic-embed-text:latest" /></div>
+                    <div class="field"><label>API Key</label><input id="emb-key" type="password" placeholder="Optional for Ollama" /></div>
+                  </div>
+                  <div class="field" style="max-width:200px;"><label>Dimensions (optional)</label><input id="emb-http-dim" type="number" min="32" max="4096" placeholder="Auto-detect" /></div>
+                </div>
+
+                <div class="ai-card-foot">
+                  <label class="mono muted-2" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:11.5px;">
+                    <input type="checkbox" id="emb-reembed" checked /> Re-embed existing chunks
+                  </label>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    <button class="pill" type="button" id="emb-test-btn">Test</button>
+                    <button class="pill primary" type="button" id="emb-apply-btn">Apply Embedder</button>
+                  </div>
+                </div>
+                <div class="mono muted" id="emb-status" style="margin-top:8px; font-size:11.5px;"></div>
+                <div class="ai-test-result" id="emb-test-result"></div>
+              </div>
+            </div>
+
+            <!-- CARD 3: DISTILL & VISION PROMPT STUDIO -->
+            <div class="card" style="margin-bottom:14px;">
+              <div class="ai-card-head">
+                <div>
+                  <div style="font-size:15px; font-weight:700;">Distill &amp; Vision Prompt Studio</div>
+                  <div class="muted-2" style="font-size:12px;">Inspect and customize the exact system prompts sent to your LLM during Distill and image Vision/OCR extraction.</div>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <div class="seg" id="prompt-tab-seg">
+                    <button type="button" class="active" data-pt="distill">Distill System Prompt</button>
+                    <button type="button" data-pt="vision">Vision / OCR Prompt</button>
+                  </div>
+                  <button class="pill" type="button" id="prompt-reset-btn">Reset Default</button>
+                  <button class="pill primary" type="button" id="prompt-save-btn">Save Prompts</button>
                 </div>
               </div>
 
-              <div class="card">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <div id="prompt-distill-pane">
+                <div class="ai-preset-row">
+                  <span class="mono muted" style="font-size:11px; align-self:center; margin-right:4px;">Templates:</span>
+                  <button class="pill" type="button" data-prompt-tpl="default">Balanced (Default)</button>
+                  <button class="pill" type="button" data-prompt-tpl="strict">Strict Policies &amp; SLAs</button>
+                  <button class="pill" type="button" data-prompt-tpl="eng">Engineering &amp; Runbooks</button>
+                  <button class="pill" type="button" data-prompt-tpl="research">Research &amp; Literature</button>
+                </div>
+                <textarea class="ai-prompt-area" id="ext-system-prompt" spellcheck="false"></textarea>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; flex-wrap:wrap; gap:8px;">
+                  <span class="mono muted" style="font-size:11px;">Keep the strict JSON output schema <code>{"statements": [{"title", "statement", "kind", "entities", "topics", "source_index", "supersedes_ids", "relates_to_ids"}]}</code> intact.</span>
+                  <span class="mono muted" id="prompt-distill-badge" style="font-size:11px;">default</span>
+                </div>
+              </div>
+
+              <div id="prompt-vision-pane" style="display:none;">
+                <textarea class="ai-prompt-area" id="ext-vision-prompt" style="min-height:96px;" spellcheck="false"></textarea>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; flex-wrap:wrap; gap:8px;">
+                  <span class="mono muted" style="font-size:11px;">Used when ingesting <code>.png</code>, <code>.jpg</code>, <code>.webp</code>, and <code>.gif</code> files with Vision/OCR enabled.</span>
+                  <span class="mono muted" id="prompt-vision-badge" style="font-size:11px;">default</span>
+                </div>
+              </div>
+              <div class="mono muted" id="prompt-save-status" style="margin-top:8px; font-size:11.5px;"></div>
+            </div>
+
+            <!-- CARD 4: APPLY & RE-RUN PIPELINE AFTER CHANGING MODELS OR PROMPTS -->
+            <div class="card">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div>
+                  <div style="font-size:15px; font-weight:700;">Re-run Pipeline with Updated AI</div>
+                  <div class="muted-2" style="font-size:12px;">After switching your Vision LLM, Distill prompt, or Embedder, re-process existing sources or rebuild Derived statements in 1 click.</div>
+                </div>
+                <span class="mono muted" id="ai-pipeline-status" style="font-size:11.5px;"></span>
+              </div>
+              <div class="ai-pipeline-grid">
+                <div class="ai-pipeline-tile">
                   <div>
-                    <div style="font-size:14.5px; font-weight:600;">Vector Embedder</div>
-                    <div class="mono muted" id="embedder-pill" style="font-size:11px;">local</div>
+                    <strong>1. Force Re-ingest All Sources</strong>
+                    <p>Re-extracts every registered source in <code id="ai-pipe-bucket-1">default</code> — including previously skipped images or PDFs — even when file hashes haven't changed.</p>
                   </div>
+                  <button class="pill soft-core" type="button" id="ai-force-reingest-btn">Force Re-ingest Sources</button>
                 </div>
-                <div class="seg" style="margin-bottom:12px;">
-                  <button id="emb-tab-local" class="active">Local</button>
-                  <button id="emb-tab-http">OpenAI / Ollama</button>
-                </div>
-                <div id="emb-local-fields">
-                  <div class="field" style="margin-bottom:12px;"><label>Dimensions</label><input id="emb-dim" type="number" min="32" max="4096" step="32" value="256" /></div>
-                </div>
-                <div id="emb-http-fields" style="display:none;">
-                  <div style="display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap;">
-                    <button class="pill" id="emb-preset-ollama" type="button">Ollama nomic-embed-text</button>
-                    <button class="pill" id="emb-preset-openai" type="button">OpenAI 3-small</button>
+                <div class="ai-pipeline-tile">
+                  <div>
+                    <strong>2. Dry-Run Distill Preview</strong>
+                    <p>Inspect hot Core chunk groups, nearest neighbors, and estimated prompt tokens before making any LLM calls.</p>
                   </div>
-                  <div class="field" style="margin-bottom:8px;"><label>Base URL</label><input id="emb-url" type="text" placeholder="http://127.0.0.1:11434/v1" /></div>
-                  <div class="form-row">
-                    <div class="field"><label>Model</label><input id="emb-model" type="text" placeholder="nomic-embed-text" /></div>
-                    <div class="field"><label>API Key</label><input id="emb-key" type="password" placeholder="Optional" /></div>
+                  <button class="pill" type="button" id="ai-preview-distill-btn">Preview Distill (0 calls)</button>
+                </div>
+                <div class="ai-pipeline-tile">
+                  <div>
+                    <strong>3. Distill Bucket Now</strong>
+                    <p>Run Distill immediately on <code id="ai-pipe-bucket-2">default</code> using your active LLM and custom System Prompt, streaming live logs in Jobs.</p>
                   </div>
+                  <button class="pill primary" type="button" id="ai-run-distill-btn">Run Distill Now</button>
                 </div>
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
-                  <label class="mono muted-2"><input type="checkbox" id="emb-reembed" checked /> re-embed existing</label>
-                  <button class="pill primary" id="emb-apply-btn">Apply Embedder</button>
-                </div>
-                <div class="mono muted" id="emb-status" style="margin-top:8px; font-size:11.5px;"></div>
               </div>
             </div>
           </div>
@@ -4683,7 +4929,8 @@
           ],
           renderActions: (s) => `
             <div style="display:inline-flex; gap:5px; align-items:center;">
-              <button class="pill soft-derived src-sync-btn no-row-click" data-sid="${esc(s.source_id)}" style="padding:3px 9px; font-size:11.5px;">Sync</button>
+              <button class="pill soft-derived src-sync-btn no-row-click" data-sid="${esc(s.source_id)}" style="padding:3px 9px; font-size:11.5px;" title="Incremental sync (new/changed/deleted files)">Sync</button>
+              <button class="pill src-reingest-btn no-row-click" data-sid="${esc(s.source_id)}" style="padding:3px 9px; font-size:11.5px;" title="Force re-extract all files (e.g. after changing Vision/OCR LLM)">Re-ingest</button>
               <button class="pill danger src-del-btn no-row-click" data-sid="${esc(s.source_id)}" style="padding:3px 9px; font-size:11.5px;">Remove</button>
             </div>
           `,
@@ -4713,7 +4960,14 @@
               b.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 const s = state.sources.find((x) => x.source_id === b.dataset.sid);
-                if (s) openSourceSyncNow(s, b);
+                if (s) openSourceSyncNow(s, b, false);
+              });
+            });
+            host.querySelectorAll('.src-reingest-btn').forEach((b) => {
+              b.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const s = state.sources.find((x) => x.source_id === b.dataset.sid);
+                if (s) openSourceSyncNow(s, b, true);
               });
             });
             host.querySelectorAll('.src-del-btn').forEach((b) => {
@@ -4845,18 +5099,22 @@
       });
     }
 
-    async function openSourceSyncNow(s, btnEl = null) {
-      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Syncing…'; }
-      setRunningJob(`Syncing ${s.name}…`);
+    async function openSourceSyncNow(s, btnEl = null, forceReingest = false) {
+      const origTxt = btnEl ? btnEl.textContent : '';
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = forceReingest ? 'Re-ingesting…' : 'Syncing…'; }
+      setRunningJob(`${forceReingest ? 'Re-ingesting' : 'Syncing'} ${s.name}…`);
       try {
-        const job = await api(`/v1/sources/${encodeURIComponent(s.source_id)}/sync`, { method: 'POST', body: '{}' });
+        const job = await api(`/v1/sources/${encodeURIComponent(s.source_id)}/sync`, {
+          method: 'POST',
+          body: JSON.stringify({ force_reingest: !!forceReingest }),
+        });
         await refreshAll();
         showToast(`${s.name}: ${job.summary}`);
         openJobDetailModal(job);
       } catch (err) {
         showToast(err.message);
       } finally {
-        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Sync'; }
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = origTxt || 'Sync'; }
         setRunningJob(null);
       }
     }
@@ -5008,12 +5266,46 @@
       renderSchedulesModal();
       renderCodeSnippet();
       if (state.embedder && $('emb-dim')) $('emb-dim').value = state.embedder.dim || 256;
-      if ($('token-input')) $('token-input').value = state.token || '';
-      if (state.extractor && $('ext-kind')) {
-        const isHttp = state.extractor.kind === 'openai_compatible';
-        $('ext-kind').value = isHttp ? 'openai_compatible' : 'local';
-        if ($('ext-http-fields')) $('ext-http-fields').style.display = isHttp ? 'block' : 'none';
+      if ($('embedder-pill') && state.embedder) {
+        $('embedder-pill').textContent = `${state.embedder.name} · ${state.embedder.dim}d`;
+        $('embedder-pill').classList.toggle('live', !(state.embedder.name || '').startsWith('local'));
       }
+      if ($('token-input')) $('token-input').value = state.token || '';
+      if ($('ai-pipe-bucket-1')) $('ai-pipe-bucket-1').textContent = state.bucket || 'default';
+      if ($('ai-pipe-bucket-2')) $('ai-pipe-bucket-2').textContent = state.bucket || 'default';
+      if (state.extractor && $('ext-kind')) {
+        const ext = state.extractor;
+        const prov = ext.kind || 'local';
+        const isHttp = prov !== 'local';
+        $('ext-kind').value = ['local', 'ollama', 'openai', 'anthropic', 'gemini', 'openai_compatible'].includes(prov) ? prov : 'openai_compatible';
+        if ($('ext-http-fields')) $('ext-http-fields').style.display = isHttp ? 'block' : 'none';
+        if ($('ext-current-pill')) {
+          $('ext-current-pill').textContent = `${ext.name}${ext.source ? ` (${ext.source})` : ''}`;
+          $('ext-current-pill').classList.toggle('live', isHttp);
+        }
+        if ($('ext-url') && !document.activeElement?.isSameNode($('ext-url'))) $('ext-url').value = ext.base_url || '';
+        if ($('ext-model') && !document.activeElement?.isSameNode($('ext-model'))) $('ext-model').value = ext.model || '';
+        if ($('ext-key-hint')) $('ext-key-hint').textContent = ext.has_api_key ? '(•••• saved)' : '';
+        if ($('ext-temp') && !document.activeElement?.isSameNode($('ext-temp'))) $('ext-temp').value = ext.temperature ?? 0.1;
+        if ($('ext-max-chars') && !document.activeElement?.isSameNode($('ext-max-chars'))) $('ext-max-chars').value = ext.max_input_chars ?? 6000;
+        if ($('ext-timeout') && !document.activeElement?.isSameNode($('ext-timeout'))) $('ext-timeout').value = ext.timeout_secs ?? 60;
+        if ($('ext-system-prompt') && !document.activeElement?.isSameNode($('ext-system-prompt'))) {
+          $('ext-system-prompt').value = ext.system_prompt || ext.default_system_prompt || '';
+        }
+        if ($('prompt-distill-badge')) {
+          $('prompt-distill-badge').textContent = ext.system_prompt ? 'custom override active' : 'default prompt';
+        }
+        if ($('ext-vision-prompt') && !document.activeElement?.isSameNode($('ext-vision-prompt'))) {
+          $('ext-vision-prompt').value = ext.vision_prompt || ext.default_vision_prompt || '';
+        }
+        if ($('prompt-vision-badge')) {
+          $('prompt-vision-badge').textContent = ext.vision_prompt ? 'custom override active' : 'default prompt';
+        }
+        document.querySelectorAll('[data-ext-preset]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.extPreset === prov || (prov === 'openai_compatible' && (ext.base_url || '').includes('11434') && b.dataset.extPreset === 'ollama'));
+        });
+      }
+      renderOllamaDiscoveryBanner();
     }
 
     function renderSchedulesModal() {
@@ -5427,15 +5719,73 @@
       }
     }
 
-    // Settings -> AI & API Keys: Distill Extractor
+    // Settings -> AI & API Keys: Distill & Vision LLM + Prompt Studio
+    const DISTILL_PROMPT_TEMPLATES = {
+      default: () => (state.extractor && state.extractor.default_system_prompt) || '',
+      strict: () => 'You are a high-precision compliance and policy distillation engine. Extract 1 to 3 strictly verifiable Atomic Knowledge Statements from the Core chunks. Preserve EVERY number, deadline, dollar amount, SLA threshold, exception, and condition verbatim. Never generalize or omit qualifiers. Give each statement a concise 2-5 word noun-phrase title. Only list an existing ID in supersedes_ids when the new source explicitly updates or contradicts an older rule. Respond ONLY with strict JSON: {"statements": [{"title": "2-5 word title", "statement": "Exact standalone factual sentence.", "kind": "policy|fact|procedure|incident|architecture", "entities": ["entity"], "topics": ["topic"], "source_index": 0, "supersedes_ids": [], "relates_to_ids": []}]}',
+      eng: () => 'You are a staff-engineer memory distillation engine for technical documentation, incidents, and runbooks. Extract 1 to 3 crisp Atomic Knowledge Statements capturing architecture decisions, root causes, CLI commands, ports, env vars, service dependencies, and mitigation steps accurately from the Core chunks. Never invent commands or values. Respond ONLY with strict JSON: {"statements": [{"title": "2-5 word technical title", "statement": "One concrete standalone engineering statement.", "kind": "architecture|procedure|incident|fact|policy", "entities": ["service-or-symbol"], "topics": ["topic"], "source_index": 0, "supersedes_ids": [], "relates_to_ids": []}]}',
+      research: () => 'You are a research synthesis engine. Distill 1 to 3 self-contained Atomic Knowledge Statements capturing key findings, definitions, quantitative metrics, methodologies, and causal claims from the Core chunks. Preserve exact citations, metrics, dates, and author/project names. Respond ONLY with strict JSON: {"statements": [{"title": "2-5 word concept title", "statement": "One standalone factual claim.", "kind": "fact|architecture|policy|procedure|incident", "entities": ["entity"], "topics": ["topic"], "source_index": 0, "supersedes_ids": [], "relates_to_ids": []}]}',
+    };
+
+    function buildExtractorPayload() {
+      const kind = $('ext-kind').value;
+      const defaultSys = (state.extractor && state.extractor.default_system_prompt) || '';
+      const defaultVis = (state.extractor && state.extractor.default_vision_prompt) || '';
+      const sysVal = ($('ext-system-prompt')?.value || '').trim();
+      const visVal = ($('ext-vision-prompt')?.value || '').trim();
+      const customSys = (sysVal && sysVal !== defaultSys.trim()) ? sysVal : null;
+      const customVis = (visVal && visVal !== defaultVis.trim()) ? visVal : null;
+      const temp = parseFloat($('ext-temp')?.value);
+      const maxChars = parseInt($('ext-max-chars')?.value, 10);
+      const timeoutSecs = parseInt($('ext-timeout')?.value, 10);
+
+      if (kind === 'local') {
+        return {
+          kind: 'local',
+          system_prompt: customSys,
+          vision_prompt: customVis,
+        };
+      }
+      return {
+        kind,
+        base_url: $('ext-url').value.trim() || null,
+        model: $('ext-model').value.trim() || null,
+        api_key: $('ext-key').value.trim() || null,
+        system_prompt: customSys,
+        vision_prompt: customVis,
+        temperature: Number.isFinite(temp) ? temp : 0.1,
+        max_input_chars: Number.isFinite(maxChars) ? maxChars : 6000,
+        timeout_secs: Number.isFinite(timeoutSecs) ? timeoutSecs : 60,
+      };
+    }
+
+    function buildEmbedderPayload(includeReembed = true) {
+      if (state.embMode === 'local') {
+        const body = { provider: 'local', dim: +$('emb-dim').value || 256 };
+        if (includeReembed) body.reembed = $('emb-reembed').checked;
+        return body;
+      }
+      const dimRaw = parseInt($('emb-http-dim')?.value, 10);
+      const body = {
+        provider: 'openai_compatible',
+        base_url: $('emb-url').value.trim(),
+        model: $('emb-model').value.trim(),
+        api_key: $('emb-key').value.trim() || null,
+      };
+      if (Number.isFinite(dimRaw) && dimRaw >= 32) body.dim = dimRaw;
+      if (includeReembed) body.reembed = $('emb-reembed').checked;
+      return body;
+    }
+
     if ($('ext-kind')) {
       $('ext-kind').addEventListener('change', () => {
-        if ($('ext-http-fields')) $('ext-http-fields').style.display = $('ext-kind').value === 'openai_compatible' ? 'block' : 'none';
+        if ($('ext-http-fields')) $('ext-http-fields').style.display = $('ext-kind').value !== 'local' ? 'block' : 'none';
       });
     }
     document.querySelectorAll('[data-ext-preset]').forEach((b) => {
       b.addEventListener('click', () => {
         const p = b.dataset.extPreset;
+        document.querySelectorAll('[data-ext-preset]').forEach((x) => x.classList.toggle('active', x === b));
         if (p === 'local') {
           $('ext-kind').value = 'local';
           $('ext-url').value = '';
@@ -5444,11 +5794,11 @@
           $('ext-http-fields').style.display = 'none';
           return;
         }
-        $('ext-kind').value = 'openai_compatible';
+        $('ext-kind').value = p;
         $('ext-http-fields').style.display = 'block';
         if (p === 'ollama') {
-          $('ext-url').value = 'http://127.0.0.1:11434/v1';
-          $('ext-model').value = 'llama3.2:latest';
+          $('ext-url').value = (state.ollamaDiscovery && state.ollamaDiscovery.ollama_base_url) || 'http://127.0.0.1:11434/v1';
+          $('ext-model').value = (state.ollamaDiscovery && state.ollamaDiscovery.recommended_chat_model) || 'llama3.2:latest';
           $('ext-key').value = '';
         } else if (p === 'openai') {
           $('ext-url').value = 'https://api.openai.com/v1';
@@ -5458,34 +5808,83 @@
           $('ext-model').value = 'claude-3-5-haiku-latest';
         } else if (p === 'gemini') {
           $('ext-url').value = 'https://generativelanguage.googleapis.com/v1beta/openai';
-          $('ext-model').value = 'gemini-2.0-flash';
+          $('ext-model').value = 'gemini-2.5-flash';
         }
       });
     });
+
+    async function saveExtractorAndPrompts(statusEl) {
+      if (statusEl) statusEl.textContent = 'Saving…';
+      try {
+        const info = await api('/v1/extractor', { method: 'POST', body: JSON.stringify(buildExtractorPayload()) });
+        if (statusEl) statusEl.textContent = `Saved: ${info.name} ✓`;
+        showToast(`Extractor saved: ${info.name}`);
+        await refreshAll();
+        renderSettingsPage();
+      } catch (err) {
+        if (statusEl) statusEl.textContent = err.message;
+        showToast(err.message);
+      }
+    }
+
     if ($('ext-apply-btn')) {
-      $('ext-apply-btn').addEventListener('click', async () => {
-        $('ext-status').textContent = 'Saving…';
+      $('ext-apply-btn').addEventListener('click', () => saveExtractorAndPrompts($('ext-status')));
+    }
+    if ($('prompt-save-btn')) {
+      $('prompt-save-btn').addEventListener('click', () => saveExtractorAndPrompts($('prompt-save-status')));
+    }
+    if ($('ext-test-btn')) {
+      $('ext-test-btn').addEventListener('click', async () => {
+        const btn = $('ext-test-btn');
+        const box = $('ext-test-result');
+        btn.disabled = true;
+        btn.textContent = 'Testing…';
+        box.className = 'ai-test-result';
         try {
-          const kind = $('ext-kind').value;
-          const body = kind === 'local'
-            ? { kind: 'local' }
-            : {
-                kind: 'openai_compatible',
-                base_url: $('ext-url').value.trim(),
-                model: $('ext-model').value.trim(),
-                api_key: $('ext-key').value.trim() || null,
-              };
-          const info = await api('/v1/extractor', { method: 'POST', body: JSON.stringify(body) });
-          $('ext-status').textContent = `Active: ${info.name} ✓`;
-          showToast(`Extractor saved: ${info.name}`);
-          await refreshAll();
+          const r = await api('/v1/extractor/test', { method: 'POST', body: JSON.stringify(buildExtractorPayload()) });
+          box.className = 'ai-test-result ok';
+          box.textContent = `✓ Connected to ${r.model || r.provider} in ${r.latency_ms} ms${r.preview ? ` — ${r.preview}` : ''}`;
         } catch (err) {
-          $('ext-status').textContent = err.message;
+          box.className = 'ai-test-result err';
+          box.textContent = `✕ ${err.message}`;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Test Connection';
         }
       });
     }
 
-    // Settings -> AI & API Keys: Embedder
+    // Prompt Studio tabs, templates & reset
+    if ($('prompt-tab-seg')) {
+      $('prompt-tab-seg').querySelectorAll('button').forEach((b) => {
+        b.addEventListener('click', () => {
+          $('prompt-tab-seg').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+          const isDistill = b.dataset.pt === 'distill';
+          $('prompt-distill-pane').style.display = isDistill ? 'block' : 'none';
+          $('prompt-vision-pane').style.display = isDistill ? 'none' : 'block';
+        });
+      });
+    }
+    document.querySelectorAll('[data-prompt-tpl]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const fn = DISTILL_PROMPT_TEMPLATES[b.dataset.promptTpl];
+        if (fn && $('ext-system-prompt')) {
+          $('ext-system-prompt').value = fn();
+          $('prompt-save-status').textContent = 'Template loaded — click Save Prompts to apply';
+        }
+      });
+    });
+    if ($('prompt-reset-btn')) {
+      $('prompt-reset-btn').addEventListener('click', () => {
+        if (state.extractor) {
+          if ($('ext-system-prompt')) $('ext-system-prompt').value = state.extractor.default_system_prompt || '';
+          if ($('ext-vision-prompt')) $('ext-vision-prompt').value = state.extractor.default_vision_prompt || '';
+          $('prompt-save-status').textContent = 'Reset to defaults — click Save Prompts to persist';
+        }
+      });
+    }
+
+    // Settings -> AI & API Keys: Vector Embedder (FIXED: flat `provider` payload!)
     $('emb-tab-local').addEventListener('click', () => {
       state.embMode = 'local';
       $('emb-tab-local').classList.add('active');
@@ -5500,20 +5899,87 @@
       $('emb-local-fields').style.display = 'none';
       $('emb-http-fields').style.display = 'block';
     });
+    if ($('emb-preset-openai-lg')) {
+      $('emb-preset-openai-lg').addEventListener('click', () => {
+        $('emb-url').value = 'https://api.openai.com/v1';
+        $('emb-model').value = 'text-embedding-3-large';
+      });
+    }
+    if ($('emb-test-btn')) {
+      $('emb-test-btn').addEventListener('click', async () => {
+        const btn = $('emb-test-btn');
+        const box = $('emb-test-result');
+        btn.disabled = true;
+        btn.textContent = 'Testing…';
+        box.className = 'ai-test-result';
+        try {
+          const r = await api('/v1/embedder/test', { method: 'POST', body: JSON.stringify(buildEmbedderPayload(false)) });
+          box.className = 'ai-test-result ok';
+          box.textContent = `✓ ${r.name} ready — ${r.dim}d vector in ${r.latency_ms} ms`;
+        } catch (err) {
+          box.className = 'ai-test-result err';
+          box.textContent = `✕ ${err.message}`;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Test';
+        }
+      });
+    }
     $('emb-apply-btn').addEventListener('click', async () => {
-      $('emb-status').textContent = 'Applying…';
+      const btn = $('emb-apply-btn');
+      const box = $('emb-test-result');
+      btn.disabled = true;
+      $('emb-status').textContent = $('emb-reembed').checked ? 'Applying & re-embedding store…' : 'Applying…';
+      box.className = 'ai-test-result';
       try {
-        const config = state.embMode === 'local'
-          ? { kind: 'local', dim: +$('emb-dim').value || 256 }
-          : { kind: 'openai_compatible', base_url: $('emb-url').value.trim(), model: $('emb-model').value.trim(), api_key: $('emb-key').value.trim() || null };
-        const info = await api('/v1/embedder', { method: 'POST', body: JSON.stringify({ config, reembed: $('emb-reembed').checked }) });
-        $('emb-status').textContent = `Active: ${info.name} (${info.dim}d) ✓`;
-        showToast(`Embedder updated: ${info.name}`);
+        const info = await api('/v1/embedder', { method: 'POST', body: JSON.stringify(buildEmbedderPayload(true)) });
+        $('emb-status').textContent = '';
+        box.className = 'ai-test-result ok';
+        box.textContent = `✓ Active: ${info.name} (${info.dim}d)`;
+        showToast(`Embedder updated: ${info.name} (${info.dim}d)`);
         await refreshAll();
+        renderSettingsPage();
       } catch (err) {
-        $('emb-status').textContent = err.message;
+        $('emb-status').textContent = '';
+        box.className = 'ai-test-result err';
+        box.textContent = `✕ ${err.message}`;
+      } finally {
+        btn.disabled = false;
       }
     });
+
+    // Settings -> AI & API Keys: Re-run Pipeline actions
+    if ($('ai-force-reingest-btn')) {
+      $('ai-force-reingest-btn').addEventListener('click', async () => {
+        const btn = $('ai-force-reingest-btn');
+        btn.disabled = true;
+        btn.textContent = 'Re-ingesting…';
+        $('ai-pipeline-status').textContent = `Force re-ingesting all sources in '${state.bucket}'…`;
+        setRunningJob('Force re-ingesting…');
+        try {
+          const res = await api('/v1/sources/resync-all', {
+            method: 'POST',
+            body: JSON.stringify({ bucket: state.bucket, force_reingest: true }),
+          });
+          $('ai-pipeline-status').textContent = `Re-ingested ${res.sources_synced} source(s) ✓`;
+          showToast(res.sources_synced ? `Force re-ingested ${res.sources_synced} source(s)` : 'No registered sources in this bucket');
+          await refreshAll();
+        } catch (err) {
+          $('ai-pipeline-status').textContent = err.message;
+          showToast(err.message);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Force Re-ingest Sources';
+          setRunningJob(null);
+        }
+      });
+    }
+    if ($('ai-preview-distill-btn')) {
+      $('ai-preview-distill-btn').addEventListener('click', openDistillPreviewModal);
+    }
+    if ($('ai-run-distill-btn')) {
+      $('ai-run-distill-btn').addEventListener('click', () => triggerDistillNow($('ai-run-distill-btn')));
+    }
 
     // Settings -> Maintenance & Backup
     async function runVerifyAction() {
@@ -6701,7 +7167,42 @@ console.log(hits);`,
     function renderOllamaDiscoveryBanner() {
       const banner = $('ollama-discover-banner');
       const d = state.ollamaDiscovery;
-      if (!banner || !d || !d.ollama_running) return;
+      if (!d || !d.ollama_running) return;
+
+      // Populate detected Ollama model quick-pick chips inside both cards
+      const extChips = $('ext-ollama-chips');
+      if (extChips && (d.chat_models || []).length) {
+        extChips.innerHTML = `<span class="mono muted" style="font-size:10.5px;">Ollama models:</span>` + d.chat_models.slice(0, 6).map((m) =>
+          `<button type="button" class="pill" data-ollama-chat="${esc(m)}" style="padding:2px 8px; font-size:11px;">${esc(m)}</button>`
+        ).join('');
+        extChips.querySelectorAll('[data-ollama-chat]').forEach((b) => {
+          b.addEventListener('click', () => {
+            $('ext-kind').value = 'ollama';
+            $('ext-http-fields').style.display = 'block';
+            $('ext-url').value = d.ollama_base_url;
+            $('ext-model').value = b.dataset.ollamaChat;
+            $('ext-key').value = '';
+          });
+        });
+        extChips.classList.add('visible');
+      }
+      const embChips = $('emb-ollama-chips');
+      if (embChips && (d.embedding_models || []).length) {
+        embChips.innerHTML = `<span class="mono muted" style="font-size:10.5px;">Ollama models:</span>` + d.embedding_models.slice(0, 6).map((m) =>
+          `<button type="button" class="pill" data-ollama-emb="${esc(m)}" style="padding:2px 8px; font-size:11px;">${esc(m)}</button>`
+        ).join('');
+        embChips.querySelectorAll('[data-ollama-emb]').forEach((b) => {
+          b.addEventListener('click', () => {
+            $('emb-tab-http').click();
+            $('emb-url').value = d.ollama_base_url;
+            $('emb-model').value = b.dataset.ollamaEmb;
+            $('emb-key').value = '';
+          });
+        });
+        embChips.classList.add('visible');
+      }
+
+      if (!banner) return;
       const embName = (state.embedder && state.embedder.name) || 'local';
       const extName = (state.extractor && state.extractor.name) || 'local';
       const canUpgradeEmb = Boolean(d.recommended_embedder) && embName.startsWith('local');
@@ -6727,7 +7228,7 @@ console.log(hits);`,
             await api('/v1/embedder', {
               method: 'POST',
               body: JSON.stringify({
-                kind: 'openai_compatible',
+                provider: 'openai_compatible',
                 base_url: d.ollama_base_url,
                 model: d.recommended_embedder,
                 reembed: true,
@@ -6735,7 +7236,7 @@ console.log(hits);`,
             });
             showToast(`Semantic embeddings enabled (${d.recommended_embedder})`);
             await refreshAll();
-            renderOllamaDiscoveryBanner();
+            renderSettingsPage();
           } catch (err) {
             showToast(err.message);
             btn.disabled = false;
@@ -6754,14 +7255,14 @@ console.log(hits);`,
             await api('/v1/extractor', {
               method: 'POST',
               body: JSON.stringify({
-                kind: 'openai_compatible',
+                kind: 'ollama',
                 base_url: d.ollama_base_url,
                 model: d.recommended_chat_model,
               }),
             });
             showToast(`Distill extractor set to ${d.recommended_chat_model}`);
             await refreshAll();
-            renderOllamaDiscoveryBanner();
+            renderSettingsPage();
           } catch (err) {
             showToast(err.message);
             btn.disabled = false;

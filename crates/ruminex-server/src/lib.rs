@@ -147,6 +147,7 @@ enum WriteCmd {
     },
     SyncDataSource {
         source_id: String,
+        force_reingest: bool,
         reply: oneshot::Sender<ruminex_core::Result<JobRecord>>,
     },
     ShedStaleMemories {
@@ -497,8 +498,13 @@ impl AppState {
                             let res = writer_store.delete_data_source(&source_id);
                             let _ = reply.send(res);
                         }
-                        WriteCmd::SyncDataSource { source_id, reply } => {
-                            let res = writer_store.sync_data_source(&source_id);
+                        WriteCmd::SyncDataSource {
+                            source_id,
+                            force_reingest,
+                            reply,
+                        } => {
+                            let res =
+                                writer_store.sync_data_source_with_options(&source_id, force_reingest);
                             let _ = reply.send(res);
                         }
                         WriteCmd::ShedStaleMemories { bucket, reply } => {
@@ -573,10 +579,12 @@ pub fn build_router(state: AppState) -> Router {
     let api_routes = Router::new()
         .route("/stats", get(handle_stats))
         .route("/embedder", get(handle_get_embedder).post(handle_set_embedder))
+        .route("/embedder/test", post(handle_test_embedder))
         .route("/embedder/discover", get(handle_discover_embedder))
         .route("/buckets", get(handle_buckets).post(handle_create_bucket))
         .route("/fs/browse", get(handle_fs_browse))
         .route("/sources", get(handle_list_sources).post(handle_create_source))
+        .route("/sources/resync-all", post(handle_resync_all_sources))
         .route(
             "/sources/{source_id}",
             axum::routing::patch(handle_update_source).delete(handle_delete_source),
@@ -634,6 +642,7 @@ pub fn build_router(state: AppState) -> Router {
             "/extractor",
             get(handle_get_extractor).post(handle_set_extractor),
         )
+        .route("/extractor/test", post(handle_test_extractor))
         .route("/candidates/{bucket}", get(handle_candidates))
         .route("/memories", post(handle_create_memory))
         .route("/memories/{bucket}", get(handle_list_memories))
@@ -1056,24 +1065,50 @@ async fn handle_get_embedder(State(state): State<AppState>) -> Response {
     run_blocking_json(move || Ok(store.embedder_info())).await
 }
 
-#[derive(Deserialize)]
-struct SetEmbedderBody {
-    #[serde(flatten)]
-    config: EmbedderConfig,
-    #[serde(default = "default_true")]
-    reembed: bool,
+fn parse_embedder_request(mut raw: serde_json::Value) -> std::result::Result<(EmbedderConfig, bool), String> {
+    let reembed = raw
+        .get("reembed")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    // Support both flat `{ provider: "...", ... }` and legacy `{ config: { ... }, reembed }`
+    if let Some(inner) = raw.as_object_mut().and_then(|m| m.remove("config")) {
+        raw = inner;
+    }
+    if let Some(obj) = raw.as_object_mut() {
+        obj.remove("reembed");
+        // Gracefully accept legacy `"kind"` alias alongside canonical `"provider"`
+        if !obj.contains_key("provider") {
+            if let Some(k) = obj.remove("kind") {
+                obj.insert("provider".to_string(), k);
+            }
+        }
+        // Treat empty dim / api_key strings as absent
+        if obj.get("dim").map(|v| v.is_null() || v.as_str().map(|s| s.trim().is_empty()).unwrap_or(false)).unwrap_or(false) {
+            obj.remove("dim");
+        }
+        if obj.get("api_key").and_then(|v| v.as_str()).map(|s| s.trim().is_empty()).unwrap_or(false) {
+            obj.remove("api_key");
+        }
+    }
+    let config: EmbedderConfig = serde_json::from_value(raw)
+        .map_err(|e| format!("invalid embedder config: {e}"))?;
+    Ok((config, reembed))
 }
 
 async fn handle_set_embedder(
     State(state): State<AppState>,
-    Json(body): Json<SetEmbedderBody>,
+    Json(raw): Json<serde_json::Value>,
 ) -> Response {
+    let (config, reembed) = match parse_embedder_request(raw) {
+        Ok(v) => v,
+        Err(msg) => return error_response(StatusCode::BAD_REQUEST, &msg),
+    };
     let (reply, rx) = oneshot::channel();
     if state
         .writer_tx
         .send(WriteCmd::SetEmbedder {
-            config: body.config,
-            reembed: body.reembed,
+            config,
+            reembed,
             reply,
         })
         .await
@@ -1086,6 +1121,26 @@ async fn handle_set_embedder(
         Ok(Err(e)) => map_core_err(e),
         Err(_) => error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply"),
     }
+}
+
+async fn handle_test_embedder(
+    State(state): State<AppState>,
+    Json(raw): Json<serde_json::Value>,
+) -> Response {
+    let (config, _) = match parse_embedder_request(raw) {
+        Ok(v) => v,
+        Err(msg) => return error_response(StatusCode::BAD_REQUEST, &msg),
+    };
+    let store = Arc::clone(&state.store);
+    run_blocking_json(move || store.test_embedder_config(&config)).await
+}
+
+async fn handle_test_extractor(
+    State(state): State<AppState>,
+    Json(cfg): Json<ExtractorConfig>,
+) -> Response {
+    let store = Arc::clone(&state.store);
+    run_blocking_json(move || store.test_extractor_config(cfg)).await
 }
 
 async fn handle_stats(State(state): State<AppState>) -> Response {
@@ -1883,7 +1938,7 @@ fn spawn_source_watcher(state: AppState) {
                             format!("Watcher syncing '{name}'…"),
                         );
                         let (reply, rx) = oneshot::channel();
-                        if state.writer_tx.send(WriteCmd::SyncDataSource { source_id: sid.clone(), reply }).await.is_ok() {
+                        if state.writer_tx.send(WriteCmd::SyncDataSource { source_id: sid.clone(), force_reingest: false, reply }).await.is_ok() {
                             if let Ok(Ok(job)) = rx.await {
                                 state.finish_active_job(&live_id, Some(&job));
                                 state.emit_event(
@@ -2976,24 +3031,37 @@ async fn handle_delete_source(
     }
 }
 
+#[derive(Deserialize, Default)]
+struct SyncSourceBody {
+    #[serde(default)]
+    force_reingest: bool,
+}
+
 async fn handle_sync_source(
     State(state): State<AppState>,
     AxumPath(source_id): AxumPath<String>,
+    body: Option<Json<SyncSourceBody>>,
 ) -> Response {
+    let force_reingest = body.map(|b| b.0.force_reingest).unwrap_or(false);
     let ds_info = state.store.get_data_source(&source_id).ok();
     let live_id = state.start_active_job(
         JobKind::Ingest,
         ds_info.as_ref().map(|d| d.bucket.as_str()).unwrap_or("default"),
         ds_info.as_ref().map(|d| d.source_uri.clone()),
         format!(
-            "Syncing '{}'…",
+            "{} '{}'…",
+            if force_reingest { "Force re-ingesting" } else { "Syncing" },
             ds_info.as_ref().map(|d| d.name.as_str()).unwrap_or(&source_id)
         ),
     );
     let (reply, rx) = oneshot::channel();
     if state
         .writer_tx
-        .send(WriteCmd::SyncDataSource { source_id, reply })
+        .send(WriteCmd::SyncDataSource {
+            source_id,
+            force_reingest,
+            reply,
+        })
         .await
         .is_err()
     {
@@ -3020,6 +3088,82 @@ async fn handle_sync_source(
             error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply")
         }
     }
+}
+
+#[derive(Deserialize)]
+struct ResyncAllBody {
+    #[serde(default = "default_bucket")]
+    bucket: String,
+    #[serde(default = "default_true")]
+    force_reingest: bool,
+}
+
+async fn handle_resync_all_sources(
+    State(state): State<AppState>,
+    body: Option<Json<ResyncAllBody>>,
+) -> Response {
+    let req = body.map(|b| b.0).unwrap_or(ResyncAllBody {
+        bucket: "default".to_string(),
+        force_reingest: true,
+    });
+    let sources = match state.store.list_data_sources(Some(&req.bucket)) {
+        Ok(list) => list,
+        Err(e) => return map_core_err(e),
+    };
+    let mut jobs = Vec::with_capacity(sources.len());
+    for ds in &sources {
+        let live_id = state.start_active_job(
+            JobKind::Ingest,
+            &ds.bucket,
+            Some(ds.source_uri.clone()),
+            format!(
+                "{} '{}'…",
+                if req.force_reingest { "Force re-ingesting" } else { "Syncing" },
+                ds.name
+            ),
+        );
+        let (reply, rx) = oneshot::channel();
+        if state
+            .writer_tx
+            .send(WriteCmd::SyncDataSource {
+                source_id: ds.source_id.clone(),
+                force_reingest: req.force_reingest,
+                reply,
+            })
+            .await
+            .is_err()
+        {
+            state.finish_active_job(&live_id, None);
+            return error_response(StatusCode::SERVICE_UNAVAILABLE, "writer actor closed");
+        }
+        match rx.await {
+            Ok(Ok(job)) => {
+                state.finish_active_job(&live_id, Some(&job));
+                state.emit_event(
+                    "ingest",
+                    &job.bucket,
+                    format!("Re-ingested source '{}': {}", ds.name, job.summary),
+                    serde_json::to_value(&job).unwrap_or_default(),
+                );
+                jobs.push(job);
+            }
+            Ok(Err(e)) => {
+                state.finish_active_job(&live_id, None);
+                return map_core_err(e);
+            }
+            Err(_) => {
+                state.finish_active_job(&live_id, None);
+                return error_response(StatusCode::INTERNAL_SERVER_ERROR, "writer actor dropped reply");
+            }
+        }
+    }
+    Json(serde_json::json!({
+        "bucket": req.bucket,
+        "force_reingest": req.force_reingest,
+        "sources_synced": jobs.len(),
+        "jobs": jobs
+    }))
+    .into_response()
 }
 
 async fn handle_shed_stale_memories(

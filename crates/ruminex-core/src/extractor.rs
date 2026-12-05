@@ -832,7 +832,7 @@ fn extract_image(
 
     // 1. Prefer configured Vision LLM (OpenAI / Gemini / Ollama vision / Anthropic-compatible)
     if let Some(cfg) = opts.extractor_cfg {
-        if cfg.kind == "openai_compatible" {
+        if cfg.normalized_provider() != "local" {
             if let Some(text) = try_vision_llm(cfg, key, &ct, data) {
                 let cleaned = normalize_extracted_text(&text);
                 if !cleaned.is_empty() {
@@ -872,12 +872,17 @@ fn extract_image(
 }
 
 fn try_vision_llm(cfg: &ExtractorConfig, key: &str, mime: &str, data: &[u8]) -> Option<String> {
-    let base = cfg.base_url.as_deref()?.trim_end_matches('/');
-    let model = cfg.model.as_deref()?;
+    let base = cfg.resolved_base_url()?;
+    let model = cfg.resolved_model()?;
     let b64 = base64::engine::general_purpose::STANDARD.encode(data);
     let data_url = format!("data:{mime};base64,{b64}");
+    let prompt_base = cfg.effective_vision_prompt();
 
-    let endpoint = format!("{base}/chat/completions");
+    let endpoint = if base.ends_with("/chat/completions") {
+        base
+    } else {
+        format!("{base}/chat/completions")
+    };
     let body = serde_json::json!({
         "model": model,
         "temperature": 0.0,
@@ -887,7 +892,7 @@ fn try_vision_llm(cfg: &ExtractorConfig, key: &str, mime: &str, data: &[u8]) -> 
                 "content": [
                     {
                         "type": "text",
-                        "text": format!("Extract all visible text verbatim (OCR) and provide a concise factual description of this image ({key}) for searchable memory indexing. Return plain text only.")
+                        "text": format!("{prompt_base}\n\nImage filename: {key}")
                     },
                     {
                         "type": "image_url",
@@ -900,7 +905,7 @@ fn try_vision_llm(cfg: &ExtractorConfig, key: &str, mime: &str, data: &[u8]) -> 
 
     let mut req = ureq::post(&endpoint)
         .set("Content-Type", "application/json")
-        .timeout(std::time::Duration::from_secs(45));
+        .timeout(std::time::Duration::from_secs(cfg.effective_timeout_secs().min(90)));
     if let Some(ref k) = cfg.api_key {
         if !k.trim().is_empty() {
             req = req.set("Authorization", &format!("Bearer {}", k.trim()));

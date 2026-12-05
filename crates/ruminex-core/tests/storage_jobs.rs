@@ -46,6 +46,7 @@ fn in_place_folder_ingest_tracks_job_outcomes_and_avoids_cas_duplication() {
             max_file_bytes: None,
             extract_archives: true,
             enable_vision_ocr: true,
+            force_reingest: false,
         })
         .unwrap();
 
@@ -100,6 +101,7 @@ fn in_place_folder_ingest_tracks_job_outcomes_and_avoids_cas_duplication() {
             max_file_bytes: None,
             extract_archives: true,
             enable_vision_ocr: true,
+            force_reingest: false,
         })
         .unwrap();
     assert_eq!(job2.succeeded_count, 0);
@@ -378,6 +380,7 @@ fn universal_document_extraction_pdf_docx_zip_eml_rtf_and_skipped_binaries() {
             max_file_bytes: None,
             extract_archives: true,
             enable_vision_ocr: false,
+            force_reingest: false,
         })
         .unwrap();
 

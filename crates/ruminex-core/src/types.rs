@@ -1129,15 +1129,34 @@ pub struct AtomicStatementCandidate {
     pub extractor: String,
 }
 
+pub const DEFAULT_DISTILL_SYSTEM_PROMPT: &str = "You are a memory distillation engine for an AI agent. Extract 1 to 3 crisp, self-contained Atomic Knowledge Statements from the provided Core chunks. Rewrite each statement into clear, standalone canonical prose while strictly preserving exact numbers, thresholds, dates, names, and conditions from the source. Never invent facts. Give each statement a short 2 to 5 word noun-phrase title (NOT the full sentence). Pick the most accurate kind: policy (rules/billing/refunds/SLAs), incident (INC-xxx outages/root causes/mitigations), procedure (runbooks/escalation steps), architecture (system/storage/server design), or fact. ONLY include an existing statement ID in supersedes_ids if the new statement directly contradicts or updates a number, rule, or fact in that existing statement (never supersede a statement that says the same thing). List meaningfully related existing IDs in relates_to_ids. Respond ONLY with strict JSON: {\"statements\": [{\"title\": \"2-5 word noun title\", \"statement\": \"One standalone factual sentence.\", \"kind\": \"fact|policy|procedure|incident|architecture\", \"entities\": [\"entity\"], \"topics\": [\"topic\"], \"source_index\": 0, \"supersedes_ids\": [], \"relates_to_ids\": []}]}";
+
+pub const DEFAULT_VISION_PROMPT: &str = "Extract all visible text verbatim (OCR) and provide a concise factual description of this image for searchable memory indexing. Return plain text only.";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExtractorConfig {
-    pub kind: String, // "local" | "openai_compatible"
+    pub kind: String, // "local" | "ollama" | "openai" | "anthropic" | "gemini" | "openai_compatible"
     #[serde(default)]
     pub base_url: Option<String>,
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
     pub api_key: Option<String>,
+    /// Optional custom system prompt for Distill atomic statement extraction.
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    /// Optional custom prompt for Vision / OCR image extraction.
+    #[serde(default)]
+    pub vision_prompt: Option<String>,
+    /// Sampling temperature for Distill LLM calls (default 0.1).
+    #[serde(default)]
+    pub temperature: Option<f32>,
+    /// Maximum prompt input characters per Distill call (default 6000).
+    #[serde(default)]
+    pub max_input_chars: Option<usize>,
+    /// HTTP timeout in seconds for Distill LLM calls (default 60).
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
 }
 
 impl Default for ExtractorConfig {
@@ -1147,6 +1166,11 @@ impl Default for ExtractorConfig {
             base_url: None,
             model: None,
             api_key: None,
+            system_prompt: None,
+            vision_prompt: None,
+            temperature: None,
+            max_input_chars: None,
+            timeout_secs: None,
         }
     }
 }
@@ -1160,6 +1184,40 @@ pub struct ExtractorInfo {
     pub has_api_key: bool,
     #[serde(default)]
     pub source: String, // "env" | ".env" | "store" | "default"
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+    #[serde(default = "default_distill_prompt_string")]
+    pub default_system_prompt: String,
+    #[serde(default)]
+    pub vision_prompt: Option<String>,
+    #[serde(default = "default_vision_prompt_string")]
+    pub default_vision_prompt: String,
+    #[serde(default = "default_extractor_temperature")]
+    pub temperature: f32,
+    #[serde(default = "default_extractor_max_input_chars")]
+    pub max_input_chars: usize,
+    #[serde(default = "default_extractor_timeout_secs")]
+    pub timeout_secs: u64,
+}
+
+fn default_distill_prompt_string() -> String {
+    DEFAULT_DISTILL_SYSTEM_PROMPT.to_string()
+}
+
+fn default_vision_prompt_string() -> String {
+    DEFAULT_VISION_PROMPT.to_string()
+}
+
+fn default_extractor_temperature() -> f32 {
+    0.1
+}
+
+fn default_extractor_max_input_chars() -> usize {
+    6000
+}
+
+fn default_extractor_timeout_secs() -> u64 {
+    60
 }
 
 impl ExtractorConfig {
@@ -1213,8 +1271,53 @@ impl ExtractorConfig {
         }
     }
 
+    pub fn effective_system_prompt(&self) -> &str {
+        self.system_prompt
+            .as_deref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(DEFAULT_DISTILL_SYSTEM_PROMPT)
+    }
+
+    pub fn effective_vision_prompt(&self) -> &str {
+        self.vision_prompt
+            .as_deref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(DEFAULT_VISION_PROMPT)
+    }
+
+    pub fn effective_temperature(&self) -> f32 {
+        self.temperature.unwrap_or(0.1).clamp(0.0, 1.5)
+    }
+
+    pub fn effective_max_input_chars(&self) -> usize {
+        self.max_input_chars
+            .or_else(|| {
+                std::env::var("RUMINEX_EXTRACTOR_MAX_INPUT_CHARS")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+            })
+            .unwrap_or(6000)
+            .clamp(500, 64_000)
+    }
+
+    pub fn effective_timeout_secs(&self) -> u64 {
+        self.timeout_secs.unwrap_or(60).clamp(5, 300)
+    }
+
     pub fn to_info_with_source(&self, source: &str) -> ExtractorInfo {
         let provider = self.normalized_provider();
+        let custom_sys = self
+            .system_prompt
+            .as_deref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let custom_vis = self
+            .vision_prompt
+            .as_deref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         if provider == "local" {
             return ExtractorInfo {
                 kind: "local".to_string(),
@@ -1223,6 +1326,13 @@ impl ExtractorConfig {
                 model: None,
                 has_api_key: false,
                 source: source.to_string(),
+                system_prompt: custom_sys,
+                default_system_prompt: DEFAULT_DISTILL_SYSTEM_PROMPT.to_string(),
+                vision_prompt: custom_vis,
+                default_vision_prompt: DEFAULT_VISION_PROMPT.to_string(),
+                temperature: self.effective_temperature(),
+                max_input_chars: self.effective_max_input_chars(),
+                timeout_secs: self.effective_timeout_secs(),
             };
         }
         let model = self
@@ -1244,6 +1354,13 @@ impl ExtractorConfig {
                 .map(|k| !k.trim().is_empty())
                 .unwrap_or(false),
             source: source.to_string(),
+            system_prompt: custom_sys,
+            default_system_prompt: DEFAULT_DISTILL_SYSTEM_PROMPT.to_string(),
+            vision_prompt: custom_vis,
+            default_vision_prompt: DEFAULT_VISION_PROMPT.to_string(),
+            temperature: self.effective_temperature(),
+            max_input_chars: self.effective_max_input_chars(),
+            timeout_secs: self.effective_timeout_secs(),
         }
     }
 
@@ -1366,6 +1483,13 @@ impl ExtractorConfig {
             _ => None,
         });
 
+        let system_prompt = get_var("RUMINEX_DISTILL_SYSTEM_PROMPT");
+        let vision_prompt = get_var("RUMINEX_VISION_PROMPT");
+        let temperature = get_var("RUMINEX_EXTRACTOR_TEMPERATURE").and_then(|v| v.parse().ok());
+        let max_input_chars =
+            get_var("RUMINEX_EXTRACTOR_MAX_INPUT_CHARS").and_then(|v| v.parse().ok());
+        let timeout_secs = get_var("RUMINEX_EXTRACTOR_TIMEOUT_SECS").and_then(|v| v.parse().ok());
+
         let source = if loaded_dotenv && !from_process_env {
             ".env".to_string()
         } else if loaded_dotenv {
@@ -1380,6 +1504,11 @@ impl ExtractorConfig {
                 base_url,
                 model,
                 api_key,
+                system_prompt,
+                vision_prompt,
+                temperature,
+                max_input_chars,
+                timeout_secs,
             },
             source,
         ))
@@ -1694,6 +1823,10 @@ pub struct IngestSourceRequest {
     /// Use configured Vision LLM or local `tesseract` OCR on images (default true).
     #[serde(default = "default_true_val")]
     pub enable_vision_ocr: bool,
+    /// When true, re-extract and re-index files even when their BLAKE3 content hash is unchanged
+    /// (useful after configuring a new Vision/OCR LLM or updating extraction settings).
+    #[serde(default)]
+    pub force_reingest: bool,
 }
 
 // ---------------------------------------------------------------------------
