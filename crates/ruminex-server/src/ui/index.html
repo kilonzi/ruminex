@@ -5938,8 +5938,7 @@
         mcp: JSON.stringify({
           mcpServers: {
             ruminex: {
-              command: 'ruminex',
-              args: ['mcp', '--path', './ruminex_store', '--bucket', b]
+              url: `${origin}/mcp?bucket=${b}`,
             }
           }
         }, null, 2),
@@ -6408,7 +6407,7 @@ console.log(hits);`,
               { label: 'curl (Verify /mcp)', code: `curl -s ${origin}/mcp \\\n  -H "Content-Type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'` },
             ])}
             <div class="doc-callout tip">
-              <strong>Automatic Lock-Free Fallback:</strong> Even if you run plain <code>ruminex mcp</code> while <code>ruminex serve</code> is running on localhost, Ruminex automatically bridges stdio to <code>http://127.0.0.1:7420/mcp</code> instead of failing with a database lock error.
+              <strong>Automatic Lock-Free Bridging (Any Port):</strong> <code>ruminex serve</code> writes a live <code>&lt;store&gt;/server.json</code> discovery file. Running <code>ruminex mcp --path &lt;store&gt;</code>, CLI commands (<code>stats</code>, <code>search</code>, <code>ingest-folder</code>, <code>jobs</code>), or Python <code>MemoryStore.open(&lt;store&gt;)</code> while the UI server is running on <em>any port</em> automatically routes through the live server with zero <code>redb</code> lock conflicts.
             </div>
             <h3>Exposed MCP Tools</h3>
             <div class="doc-table-wrap">

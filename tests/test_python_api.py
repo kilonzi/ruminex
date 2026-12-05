@@ -413,4 +413,43 @@ def test_python_agent_integrations_langgraph_openai_retriever(tmp_path: Path) ->
     assert "5 minutes" in recalled
 
 
+def test_python_open_auto_bridges_to_running_server_on_custom_port(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+    import time
+
+    store_dir = tmp_path / "served_store"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from ruminex._cli import main; sys.argv = ['ruminex', 'serve', '--path', sys.argv[1], '--bind', '127.0.0.1:0', '--workers', '2']; main()",
+            str(store_dir),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        lock_file = store_dir / "server.json"
+        deadline = time.time() + 10.0
+        while not lock_file.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        assert lock_file.exists(), "expected ruminex serve to write server.json"
+
+        # Opening the exact same store path while `ruminex serve` holds the redb lock
+        # transparently bridges through the live HTTP server on its custom port!
+        store = MemoryStore.open(store_dir)
+        assert store._http is not None
+        store.ingest("live/doc.md", "Python MemoryStore.open bridges seamlessly to ruminex serve.")
+        res = store.search("bridges seamlessly", top_k=5)
+        assert any("bridges seamlessly" in h.text for h in res.hits)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
 

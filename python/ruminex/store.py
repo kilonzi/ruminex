@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -110,6 +111,28 @@ class _HttpBackend:
             raise RuminexError(f"connection error: {e}") from e
 
 
+def _discover_running_server(store_path: str | Path) -> dict[str, Any] | None:
+    """Return live server info if `<store_path>/server.json` points to an active `ruminex serve`."""
+    lock_file = Path(store_path) / "server.json"
+    if not lock_file.is_file():
+        return None
+    try:
+        info = json.loads(lock_file.read_text(encoding="utf-8"))
+        url = str(info.get("url", "")).rstrip("/")
+        if not url:
+            return None
+        req = urllib.request.Request(f"{url}/health", method="GET")
+        with urllib.request.urlopen(req, timeout=0.35) as resp:
+            health = json.loads(resp.read().decode("utf-8"))
+        expected_sid = str(info.get("store_id") or "")
+        remote_sid = str(health.get("store_id") or "")
+        if expected_sid and remote_sid != expected_sid:
+            return None
+        return info
+    except Exception:
+        return None
+
+
 class MemoryStore:
     """Local-first or HTTP-connected Rust-backed tiered agentic memory store."""
 
@@ -134,7 +157,17 @@ class MemoryStore:
         embedder: EmbedderSpec | None = None,
         embedding_dim: int | None = None,
         embedder_name: str | None = None,
+        token: str | None = None,
     ) -> MemoryStore:
+        # If `ruminex serve` already owns the local redb lock (on any port),
+        # transparently bridge through its multi-writer HTTP API when no custom
+        # Python callable embedder is required.
+        if not callable(embedder):
+            srv = _discover_running_server(path)
+            if srv is not None:
+                eff_token = token or os.environ.get("RUMINEX_TOKEN") or None
+                return cls.connect(str(srv["url"]), token=eff_token)
+
         cfg_json: str | None = None
         emb_fn: Callable[[list[str]], list[list[float]]] | None = None
         if isinstance(embedder, (LocalEmbedder, OpenAIEmbedder)):
@@ -151,16 +184,24 @@ class MemoryStore:
                 "embedder must be LocalEmbedder, OpenAIEmbedder, or a callable(list[str]) -> list[list[float]]"
             )
 
-        return cls(
-            native=_NativeStore.open(
-                str(Path(path)),
-                create_if_missing,
-                cfg_json,
-                emb_fn,
-                embedder_name,
-                embedding_dim,
+        try:
+            return cls(
+                native=_NativeStore.open(
+                    str(Path(path)),
+                    create_if_missing,
+                    cfg_json,
+                    emb_fn,
+                    embedder_name,
+                    embedding_dim,
+                )
             )
-        )
+        except Exception:
+            if not callable(embedder):
+                srv = _discover_running_server(path)
+                if srv is not None:
+                    eff_token = token or os.environ.get("RUMINEX_TOKEN") or None
+                    return cls.connect(str(srv["url"]), token=eff_token)
+            raise
 
     @classmethod
     def open_or_create(

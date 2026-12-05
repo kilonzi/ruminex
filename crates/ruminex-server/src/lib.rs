@@ -677,6 +677,101 @@ pub fn build_router(state: AppState) -> Router {
         .with_state(state)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunningServerInfo {
+    pub url: String,
+    pub mcp_url: String,
+    pub pid: u32,
+    pub store_id: String,
+    pub auth_required: bool,
+    pub started_at_ms: i64,
+}
+
+/// RAII guard that removes `<store>/server.json` on graceful shutdown if this process owns it.
+pub struct ServerLockfileGuard {
+    path: std::path::PathBuf,
+    pid: u32,
+}
+
+impl Drop for ServerLockfileGuard {
+    fn drop(&mut self) {
+        if let Ok(raw) = std::fs::read_to_string(&self.path) {
+            if let Ok(info) = serde_json::from_str::<RunningServerInfo>(&raw) {
+                if info.pid == self.pid {
+                    let _ = std::fs::remove_file(&self.path);
+                }
+            }
+        }
+    }
+}
+
+pub fn write_server_lockfile(
+    store_path: &std::path::Path,
+    local_addr: SocketAddr,
+    store_id: &str,
+    auth_required: bool,
+) -> Option<ServerLockfileGuard> {
+    let url = if local_addr.ip().is_unspecified() {
+        format!("http://127.0.0.1:{}", local_addr.port())
+    } else {
+        format!("http://{local_addr}")
+    };
+    let pid = std::process::id();
+    let started_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let info = RunningServerInfo {
+        mcp_url: format!("{url}/mcp"),
+        url,
+        pid,
+        store_id: store_id.to_string(),
+        auth_required,
+        started_at_ms,
+    };
+    let final_path = store_path.join("server.json");
+    let tmp_path = store_path.join(format!("server.json.tmp.{pid}"));
+    if let Ok(bytes) = serde_json::to_vec_pretty(&info) {
+        if std::fs::write(&tmp_path, bytes).is_ok() && std::fs::rename(&tmp_path, &final_path).is_ok() {
+            return Some(ServerLockfileGuard {
+                path: final_path,
+                pid,
+            });
+        }
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    None
+}
+
+/// Checks whether a live `ruminex serve` instance is currently serving `store_path`
+/// by reading `<store_path>/server.json` and verifying `GET <url>/health` matches `store_id`.
+/// Cleans up stale `server.json` files left behind by crashed processes.
+pub fn discover_running_server(store_path: &std::path::Path) -> Option<RunningServerInfo> {
+    let lock_path = store_path.join("server.json");
+    let raw = std::fs::read_to_string(&lock_path).ok()?;
+    let info: RunningServerInfo = serde_json::from_str(&raw).ok()?;
+    let health_url = format!("{}/health", info.url.trim_end_matches('/'));
+    match ureq::get(&health_url)
+        .timeout(std::time::Duration::from_millis(350))
+        .call()
+    {
+        Ok(resp) => {
+            if let Ok(val) = resp.into_json::<serde_json::Value>() {
+                let remote_sid = val.get("store_id").and_then(|v| v.as_str()).unwrap_or("");
+                if info.store_id.is_empty() || remote_sid == info.store_id {
+                    return Some(info);
+                }
+            }
+            let _ = std::fs::remove_file(&lock_path);
+            None
+        }
+        Err(_) => {
+            let _ = std::fs::remove_file(&lock_path);
+            None
+        }
+    }
+}
+
 /// Runs the HTTP server until shutdown signal (Ctrl-C) or error.
 pub fn run_server_blocking(
     store: Arc<MemoryStore>,
@@ -693,16 +788,23 @@ pub fn run_server_blocking(
             .await
             .map_err(|e| format!("failed to bind {}: {e}", config.bind))?;
         let local_addr = listener.local_addr().unwrap_or(config.bind);
-        let auth_mode = if config.token.is_some()
+        let auth_required = config.token.is_some()
             || std::env::var("RUMINEX_API_KEYS")
                 .ok()
                 .filter(|s| !s.trim().is_empty())
-                .is_some()
-        {
+                .is_some();
+        let auth_mode = if auth_required {
             "Bearer token required"
         } else {
             "Open (local dev — pass --token for auth)"
         };
+        let store_id = store
+            .stats()
+            .map(|s| s.store_id)
+            .unwrap_or_default();
+        let _server_lock_guard = config.store_path.as_deref().and_then(|p| {
+            write_server_lockfile(p, local_addr, &store_id, auth_required)
+        });
         let fs_mode = if config.disable_fs_browse {
             "Disabled (--disable-fs-browse)".to_string()
         } else if let Some(ref root) = config.fs_root {

@@ -320,3 +320,108 @@ fn mcp_stdio_protocol_end_to_end() {
     assert_eq!(st["result"]["isError"], false);
     assert!(st["result"]["content"][0]["text"].as_str().unwrap().contains("tier1_active_count"));
 }
+
+#[test]
+fn concurrent_serve_on_custom_port_allows_lock_free_mcp_and_cli() {
+    use std::io::Write;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let tmp = TempDir::new().unwrap();
+    let store_dir = tmp.path().join("custom_store");
+    let sp = store_dir.to_str().unwrap();
+
+    // Start `ruminex serve` on an OS-assigned non-default port (`127.0.0.1:0`)
+    let mut child = Command::new(ruminex_bin())
+        .args(["serve", "--path", sp, "--bind", "127.0.0.1:0", "--workers", "2"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    // Wait for `<store>/server.json` discovery file to appear
+    let lock_path = store_dir.join("server.json");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !lock_path.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        lock_path.exists(),
+        "expected server.json discovery file to be written by `ruminex serve`"
+    );
+
+    // 1. Run `ruminex mcp --path <store>` (NO `--url`) while `ruminex serve` holds `catalog.redb`
+    let mut mcp_proc = Command::new(ruminex_bin())
+        .args(["mcp", "--path", sp, "--bucket", "default"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = mcp_proc.stdin.as_mut().unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{{}}}}"#
+        )
+        .unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"ruminex_ingest","arguments":{{"key":"notes/live.md","content":"Concurrent MCP works cleanly while ruminex serve runs on any port."}}}}}}"#
+        )
+        .unwrap();
+        writeln!(
+            stdin,
+            r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"ruminex_search","arguments":{{"query":"Concurrent MCP any port"}}}}}}"#
+        )
+        .unwrap();
+    }
+    let mcp_out = mcp_proc.wait_with_output().unwrap();
+    assert!(
+        mcp_out.status.success(),
+        "ruminex mcp failed while serve was running: stderr={}",
+        String::from_utf8_lossy(&mcp_out.stderr)
+    );
+    let stdout_str = String::from_utf8_lossy(&mcp_out.stdout);
+    let lines: Vec<Value> = stdout_str
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 3, "expected 3 JSON-RPC replies, got: {stdout_str}");
+    assert_eq!(lines[0]["result"]["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(lines[1]["result"]["isError"], false);
+    assert_eq!(lines[2]["result"]["isError"], false);
+    assert!(lines[2]["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("notes/live.md"));
+
+    // 2. Run `ruminex stats` and `ruminex search` against the same locked store (NO `--url`)
+    let stats_out = Command::new(ruminex_bin())
+        .args(["stats", "--path", sp, "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        stats_out.status.success(),
+        "stats failed: {}",
+        String::from_utf8_lossy(&stats_out.stderr)
+    );
+    let stats_json: Value = serde_json::from_slice(&stats_out.stdout).unwrap();
+    assert_eq!(stats_json["object_count"], 1);
+
+    let search_out = Command::new(ruminex_bin())
+        .args(["search", "--path", sp, "Concurrent MCP any port", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        search_out.status.success(),
+        "search failed: {}",
+        String::from_utf8_lossy(&search_out.stderr)
+    );
+    let search_json: Value = serde_json::from_slice(&search_out.stdout).unwrap();
+    assert!(!search_json["hits"].as_array().unwrap().is_empty());
+
+    let _ = child.kill();
+    let _ = child.wait();
+}

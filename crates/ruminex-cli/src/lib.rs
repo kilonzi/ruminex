@@ -14,7 +14,11 @@ use ruminex_core::{
     RuminationOptions, SchemaFieldSpec, SchemaQueryOptions, SchemaRegistration, TierPolicy,
     DEFAULT_EMBEDDING_DIM,
 };
-use ruminex_server::{proxy::{run_proxy_blocking, ProxyConfig}, run_server_blocking, ServerConfig};
+use ruminex_server::{
+    discover_running_server,
+    proxy::{run_proxy_blocking, ProxyConfig},
+    run_server_blocking, ServerConfig,
+};
 use walkdir::WalkDir;
 
 #[derive(Debug, Parser)]
@@ -69,6 +73,48 @@ impl From<CliRuminationMode> for RuminationMode {
             CliRuminationMode::Reembed => RuminationMode::Reembed,
         }
     }
+}
+
+fn env_auth_token() -> Option<String> {
+    std::env::var("RUMINEX_TOKEN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn http_get_json<T: serde::de::DeserializeOwned>(
+    base_url: &str,
+    path: &str,
+    token: Option<&str>,
+) -> Result<T, String> {
+    let url = format!("{}{}", base_url.trim_end_matches('/'), path);
+    let mut req = ureq::get(&url).timeout(std::time::Duration::from_secs(60));
+    if let Some(tok) = token {
+        req = req.set("Authorization", &format!("Bearer {tok}"));
+    }
+    let resp = req.call().map_err(|e| format!("HTTP GET {url} failed: {e}"))?;
+    resp.into_json::<T>()
+        .map_err(|e| format!("invalid JSON from {url}: {e}"))
+}
+
+fn http_post_json<T: serde::de::DeserializeOwned>(
+    base_url: &str,
+    path: &str,
+    body: serde_json::Value,
+    token: Option<&str>,
+) -> Result<T, String> {
+    let url = format!("{}{}", base_url.trim_end_matches('/'), path);
+    let mut req = ureq::post(&url)
+        .set("Content-Type", "application/json")
+        .timeout(std::time::Duration::from_secs(300));
+    if let Some(tok) = token {
+        req = req.set("Authorization", &format!("Bearer {tok}"));
+    }
+    let resp = req
+        .send_json(body)
+        .map_err(|e| format!("HTTP POST {url} failed: {e}"))?;
+    resp.into_json::<T>()
+        .map_err(|e| format!("invalid JSON from {url}: {e}"))
 }
 
 fn default_store_path() -> PathBuf {
@@ -593,8 +639,12 @@ fn execute(cli: Cli) -> Result<(), String> {
             Ok(())
         }
         Commands::Stats { path, json } => {
-            let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
-            let stats = store.stats().map_err(|e| e.to_string())?;
+            let stats: ruminex_core::StoreStats = if let Some(srv) = discover_running_server(&path) {
+                http_get_json(&srv.url, "/v1/stats", env_auth_token().as_deref())?
+            } else {
+                let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
+                store.stats().map_err(|e| e.to_string())?
+            };
             if json {
                 print_json(&stats)?;
             } else {
@@ -626,8 +676,18 @@ fn execute(cli: Cli) -> Result<(), String> {
             Ok(())
         }
         Commands::Verify { path, json } => {
-            let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
-            let report = store.verify().map_err(|e| e.to_string())?;
+            let report: ruminex_core::VerifyReport =
+                if let Some(srv) = discover_running_server(&path) {
+                    http_post_json(
+                        &srv.url,
+                        "/v1/verify",
+                        serde_json::json!({}),
+                        env_auth_token().as_deref(),
+                    )?
+                } else {
+                    let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
+                    store.verify().map_err(|e| e.to_string())?
+                };
             if json {
                 print_json(&report)?;
             } else {
@@ -744,30 +804,46 @@ fn execute(cli: Cli) -> Result<(), String> {
             url,
             token,
         } => {
+            let effective_token = token.or_else(env_auth_token);
             if let Some(raw_url) = url {
                 let target = if raw_url.contains("/mcp") {
                     raw_url
                 } else {
                     format!("{}/mcp?bucket={}", raw_url.trim_end_matches('/'), bucket)
                 };
-                return mcp::run_mcp_http_bridge(&target, token.as_deref());
+                return mcp::run_mcp_http_bridge(&target, effective_token.as_deref());
             }
+            // 1. Check `<store>/server.json` first: if `ruminex serve` is already running on ANY port
+            //    for this exact store, transparently bridge stdio to its Streamable HTTP `/mcp` endpoint
+            //    so MCP clients and the Web UI share the live store concurrently with zero lock contention!
+            if let Some(srv) = discover_running_server(&path) {
+                if srv.auth_required && effective_token.is_none() {
+                    return Err(format!(
+                        "store at {} is actively served by `ruminex serve` at {} with authentication enabled; pass --token <TOKEN> or set RUMINEX_TOKEN",
+                        path.display(),
+                        srv.url
+                    ));
+                }
+                let target = format!("{}/mcp?bucket={bucket}", srv.url.trim_end_matches('/'));
+                eprintln!(
+                    "ruminex mcp: bridging stdio to running `ruminex serve` at {target}"
+                );
+                return mcp::run_mcp_http_bridge(&target, effective_token.as_deref());
+            }
+            // 2. Otherwise open the local store directly; if it hits a lock race, re-check `server.json`.
             match MemoryStore::open_or_create(&path) {
                 Ok(store) => mcp::run_mcp_stdio(&store, &bucket),
                 Err(open_err) => {
-                    // If `ruminex serve` already holds the redb write lock on localhost:7420,
-                    // transparently bridge stdio MCP to its Streamable HTTP `/mcp` endpoint!
-                    let probe = ureq::get("http://127.0.0.1:7420/health")
-                        .timeout(std::time::Duration::from_millis(400))
-                        .call();
-                    if probe.is_ok() {
-                        let target = format!("http://127.0.0.1:7420/mcp?bucket={bucket}");
+                    if let Some(srv) = discover_running_server(&path) {
+                        let target = format!("{}/mcp?bucket={bucket}", srv.url.trim_end_matches('/'));
                         eprintln!(
                             "ruminex mcp: local store is active in `ruminex serve`; bridging stdio to {target}"
                         );
-                        mcp::run_mcp_http_bridge(&target, token.as_deref())
+                        mcp::run_mcp_http_bridge(&target, effective_token.as_deref())
                     } else {
-                        Err(open_err.to_string())
+                        Err(format!(
+                            "{open_err} (tip: if `ruminex serve` is running on this store, upgrade it or pass `--url http://127.0.0.1:<port>/mcp`)"
+                        ))
                     }
                 }
             }
@@ -847,23 +923,37 @@ fn execute(cli: Cli) -> Result<(), String> {
             exclude_globs,
             json,
         } => {
-            let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
-            let job = store
-                .ingest_source(ruminex_core::IngestSourceRequest {
-                    source_uri,
-                    bucket,
-                    source_id: None,
-                    selected_paths: Vec::new(),
-                    keep_in_place: !copy,
-                    include_globs,
-                    exclude_globs,
-                    metadata: std::collections::BTreeMap::new(),
-                    index_now: true,
-                    max_file_bytes: None,
-                    extract_archives: true,
-                    enable_vision_ocr: true,
-                })
-                .map_err(|e| e.to_string())?;
+            let job: ruminex_core::JobRecord = if let Some(srv) = discover_running_server(&path) {
+                let body = serde_json::json!({
+                    "source_uri": source_uri,
+                    "bucket": bucket,
+                    "keep_in_place": !copy,
+                    "include_globs": include_globs,
+                    "exclude_globs": exclude_globs,
+                    "index_now": true,
+                    "extract_archives": true,
+                    "enable_vision_ocr": true,
+                });
+                http_post_json(&srv.url, "/v1/jobs/ingest", body, env_auth_token().as_deref())?
+            } else {
+                let store = MemoryStore::open_or_create(&path).map_err(|e| e.to_string())?;
+                store
+                    .ingest_source(ruminex_core::IngestSourceRequest {
+                        source_uri,
+                        bucket,
+                        source_id: None,
+                        selected_paths: Vec::new(),
+                        keep_in_place: !copy,
+                        include_globs,
+                        exclude_globs,
+                        metadata: std::collections::BTreeMap::new(),
+                        index_now: true,
+                        max_file_bytes: None,
+                        extract_archives: true,
+                        enable_vision_ocr: true,
+                    })
+                    .map_err(|e| e.to_string())?
+            };
             if json {
                 print_json(&job)?;
             } else {
@@ -882,16 +972,24 @@ fn execute(cli: Cli) -> Result<(), String> {
             limit,
             json,
         } => {
-            let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
-            let parsed = match kind.as_deref() {
-                Some("ingest") => Some(ruminex_core::JobKind::Ingest),
-                Some("distill") => Some(ruminex_core::JobKind::Distill),
-                Some("verify") => Some(ruminex_core::JobKind::Verify),
-                Some("compact") => Some(ruminex_core::JobKind::Compact),
-                Some("reembed") => Some(ruminex_core::JobKind::Reembed),
-                _ => None,
+            let jobs: Vec<ruminex_core::JobRecord> = if let Some(srv) = discover_running_server(&path) {
+                let mut qs = format!("/v1/jobs?limit={limit}");
+                if let Some(ref k) = kind {
+                    qs.push_str(&format!("&kind={k}"));
+                }
+                http_get_json(&srv.url, &qs, env_auth_token().as_deref())?
+            } else {
+                let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
+                let parsed = match kind.as_deref() {
+                    Some("ingest") => Some(ruminex_core::JobKind::Ingest),
+                    Some("distill") => Some(ruminex_core::JobKind::Distill),
+                    Some("verify") => Some(ruminex_core::JobKind::Verify),
+                    Some("compact") => Some(ruminex_core::JobKind::Compact),
+                    Some("reembed") => Some(ruminex_core::JobKind::Reembed),
+                    _ => None,
+                };
+                store.list_jobs(parsed, limit).map_err(|e| e.to_string())?
             };
-            let jobs = store.list_jobs(parsed, limit).map_err(|e| e.to_string())?;
             if json {
                 print_json(&jobs)?;
             } else if jobs.is_empty() {
@@ -1127,23 +1225,40 @@ fn execute(cli: Cli) -> Result<(), String> {
             epoch,
             json,
         } => {
-            let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
             let filter_map = parse_kv_pairs(&filters)?;
-            let resp = store
-                .recall(RecallOptions {
-                    query,
-                    bucket,
-                    filters: filter_map,
-                    tier_policy: tier.into(),
-                    min_confidence,
-                    top_k,
-                    exact,
-                    hydrate_evidence: hydrate,
-                    log_replay,
-                    at_epoch: epoch,
-                    as_of_ms: None,
-                })
-                .map_err(|e| e.to_string())?;
+            let tier_policy: TierPolicy = tier.into();
+            let resp: ruminex_core::RecallResponse = if let Some(srv) = discover_running_server(&path) {
+                let body = serde_json::json!({
+                    "query": query,
+                    "bucket": bucket,
+                    "filters": filter_map,
+                    "tier_policy": tier_policy,
+                    "min_confidence": min_confidence,
+                    "top_k": top_k,
+                    "exact": exact,
+                    "hydrate_evidence": hydrate,
+                    "log_replay": log_replay,
+                    "at_epoch": epoch,
+                });
+                http_post_json(&srv.url, "/v1/recall", body, env_auth_token().as_deref())?
+            } else {
+                let store = MemoryStore::open(&path).map_err(|e| e.to_string())?;
+                store
+                    .recall(RecallOptions {
+                        query,
+                        bucket,
+                        filters: filter_map,
+                        tier_policy,
+                        min_confidence,
+                        top_k,
+                        exact,
+                        hydrate_evidence: hydrate,
+                        log_replay,
+                        at_epoch: epoch,
+                        as_of_ms: None,
+                    })
+                    .map_err(|e| e.to_string())?
+            };
 
             if json {
                 print_json(&resp)?;

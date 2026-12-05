@@ -7,7 +7,7 @@
 *Fast AI-distilled Atomic Statements (`Derived`) grounded by exact byte offsets in immutable BLAKE3 storage (`Core`) — with a single binary, native MCP server, memory proxy, Python & TypeScript SDKs, and an embedded Nordic workbench UI.*
 
 [![CI](https://github.com/kilonzi/ruminex/actions/workflows/ci.yml/badge.svg)](https://github.com/kilonzi/ruminex/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.2.5-059669.svg)](https://github.com/kilonzi/ruminex/releases/tag/v1.2.5)
+[![Release](https://img.shields.io/badge/release-v1.2.6-059669.svg)](https://github.com/kilonzi/ruminex/releases/tag/v1.2.6)
 [![PyPI](https://img.shields.io/pypi/v/ruminex.svg)](https://pypi.org/project/ruminex/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-2563EB.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-1.89+-orange.svg)](Cargo.toml)
@@ -69,7 +69,7 @@ Raw Docs / Code / HTML / CSV / Episodes
 
 ---
 
-## Install & Setup Guide (`v1.2.5`)
+## Install & Setup Guide (`v1.2.6`)
 
 ### Step 1: Install Ruminex
 
@@ -80,7 +80,7 @@ pip install ruminex
 
 **Option B — Docker (GHCR, zero local build):**
 ```bash
-docker run -p 7420:7420 -v $(pwd)/data:/data ghcr.io/kilonzi/ruminex:v1.2.5
+docker run -p 7420:7420 -v $(pwd)/data:/data ghcr.io/kilonzi/ruminex:v1.2.6
 ```
 
 **Option C — Prebuilt Single Binary (macOS / Linux):**
